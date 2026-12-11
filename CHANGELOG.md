@@ -6,6 +6,17 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 11. 12. 2026 (FAČR ID u hráčů)
+
+- **Nové:** u každého hráče se ukazuje jeho **FAČR ID** (registrační číslo z is.fotbal.cz), nebo červeně **„Neregistrován“**, když ID není vyplněné. Vidí ho trenér v seznamu hráčů i v kartě hráče a rodič v profilu dítěte.
+- Trenér kategorie (a vedení) ID doplní v kartě hráče → Základní údaje → **FAČR ID** (jen číslice, ukládá se automaticky). U pole je odkaz na vyhledávání členů na is.fotbal.cz.
+- **Import hráčů z Excelu** má nový nepovinný sloupec **FAČR ID**. Hráčům, kteří už v aplikaci jsou, se ID jen doplní – takže stačí nahrát klubovou tabulku se jmény a ID a vyplní se všem najednou.
+- Výkaz do Excelu má sloupec FAČR ID.
+
+**V Supabase:** spusťte celý `schema.sql` (nový sloupec `players.facr_id`). Dokud ho nespustíte, aplikace FAČR ID neukazuje a nic se nerozbije.
+
+---
+
 ## 16. 11. 2026 (bezpečnost: přílohy v chatu)
 
 - **Opraveno:** přes upravenou přílohu zprávy (rozměry fotky, velikost souboru) šlo do chatu vložit kód, který by se spustil ostatním, kteří chat otevřou. Aplikace teď rozměry a velikost bere jen jako čísla a databáze přílohu s neplatnými údaji (jiné klíče, ne-čísla, nepovolený typ souboru) odmítne.

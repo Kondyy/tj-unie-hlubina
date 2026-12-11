@@ -1831,6 +1831,15 @@ end $$;
 
 
 -- ---------------------------------------------------------------------
+-- FAČR ID hráče (registrační číslo z is.fotbal.cz). Prázdné = hráč není registrován.
+-- Upravuje trenér kategorie a vedení (stejná pravidla jako ostatní údaje hráče).
+-- ---------------------------------------------------------------------
+alter table public.players add column if not exists facr_id text not null default '';
+alter table public.players drop constraint if exists players_facr_id_check;
+alter table public.players add constraint players_facr_id_check check (facr_id ~ '^[0-9]{0,10}$');
+
+
+-- ---------------------------------------------------------------------
 -- 7. PRVNÍ SPRÁVCE (spusťte JEDNOU ručně, po vytvoření uživatele)
 --    Authentication → Users → Add user (e-mail + heslo, zaškrtněte Auto Confirm),
 --    potom nahraďte e-mail a spusťte:
