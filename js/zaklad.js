@@ -110,7 +110,7 @@ const CONFIG = {
    ===================================================================== */
 const DB = {
   users: {}, members: [], docs: {}, events: [], results: [], payItems: [], plan: [], messages: [],
-  chats: {}, reacts: {}, notifs: [], links: [], settings: {}, dm: [], dmContacts: [], tcoaches: [], aper: [], calTok: undefined, dmErr: '', pabs: {}, prefs: {},
+  chats: {}, reacts: {}, votes: {}, notifs: [], links: [], settings: {}, dm: [], dmContacts: [], tcoaches: [], aper: [], calTok: undefined, dmErr: '', pabs: {}, prefs: {},
   venues: [], eplans: {}, ttpl: [], tpls: [], cpool: {}, cpPeers: {}, subPl: null,   // doplňky v4 (místa, plány, šablony, spolujízda, zástup)
   zids: new Set(),  // id všech zápasů (docházka na zápasech se nepočítá do procent tréninků)
   att: {},          // docházka:        "idUdálosti|jménoHráče"  → 'P' | 'O' | 'N'
@@ -167,6 +167,7 @@ const UI = {
   plAtt: '',             // hráči: filtr docházky g / y / r ('' = jakákoli)
   chatTeam: '',          // chat: vybraná kategorie
   rxOpen: 0,             // chat: u které zprávy je otevřený výběr reakce (+)
+  poll: null, pollWho: '', // chat: rozepsaná anketa {key, q, o: [možnosti], m} a u které možnosti je rozbalené, kdo hlasoval ('id:možnost')
   rxWho: 0, rxTab: 0,    // chat: u které zprávy je otevřené okno „Kdo reagoval“ a vybraná záložka (0 = vše, 1 / -1 = reakce)
   att: null, attBusy: '', // chat: vybraná příloha před odesláním (ChatFiles) a hláška při úpravě / nahrávání
   chatSub: 'team',       // chat: 'team' (chat kategorie) | 'club' (zprávy od klubu)

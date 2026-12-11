@@ -228,6 +228,34 @@ html[data-theme="light"] .rxpk{background:#fff;box-shadow:0 6px 20px rgba(0,0,0,
 .imgvb{display:flex;gap:10px}
 .imgvb .btn{text-decoration:none}
 .cin .btn{flex:none}
+/* ankety v chatu: formulář nové ankety a anketa v bublině (možnosti s pruhem podle počtu hlasů) */
+.pollnew{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding:10px;border-radius:12px;border:1px dashed var(--bd);background:var(--gl)}
+.pollnew input:not([type=checkbox]){margin:0;width:100%}
+.pollor{display:flex;gap:6px}
+.pollor .btn{flex:none;min-height:0;padding:6px 12px}
+.pollnew .chip{align-self:flex-start}
+.pollm{display:flex;align-items:center;gap:8px;font-size:14px}
+.pollm input{width:18px;height:18px;margin:0;padding:0}
+.pollbtn{display:flex;gap:8px;justify-content:flex-end}
+.poll{min-width:min(260px,66vw);margin:2px 0}
+.pollq{font-weight:600;margin-bottom:6px}
+.pollo{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.pollb{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;border:1px solid var(--bd);background:rgba(127,127,127,.12);color:var(--tx);font:inherit;font-size:14px;text-align:left;cursor:pointer;overflow:hidden}
+.pollb:disabled{cursor:default;opacity:1}
+.pollb.on{border-color:rgba(100,140,230,.9)}
+.pollbar{position:absolute;left:0;top:0;bottom:0;background:rgba(36,82,161,.35);transition:width .25s;pointer-events:none}
+.bub.me .pollbar{background:rgba(227,30,38,.28)}
+html[data-theme="light"] .pollbar{background:#c9d9f7}
+html[data-theme="light"] .bub.me .pollbar{background:#f9cdd0}
+.pollk,.pollt{position:relative}
+.pollk{flex:none;font-size:15px;line-height:1}
+.pollt{overflow-wrap:anywhere}
+.polln{flex:none;min-width:34px;padding:0 8px;border-radius:10px;border:1px solid var(--bd);background:transparent;color:var(--tx);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.polln:disabled{cursor:default;color:var(--mut)}
+.polln.on{background:rgba(127,127,127,.22)}
+.pollwho{flex-basis:100%;font-size:12px;color:var(--mut);padding:0 4px}
+.pollf{font-size:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pollx{margin-left:auto;padding:3px 9px;border-radius:999px;border:1px solid var(--bd);background:transparent;color:var(--tx);font:inherit;font-size:12px;cursor:pointer}
 
 /* ---------- 8. SOUPISKA A PROFILY HRÁČŮ ---------- */
 .av{border-radius:50%;object-fit:cover;display:grid;place-items:center;font-weight:700;color:#fff;flex:none;margin:0 auto;border:2px solid rgba(255,255,255,.18)}   /* avatar / fotka */

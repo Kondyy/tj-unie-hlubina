@@ -1726,6 +1726,86 @@ drop policy if exists creact_delete on public.chat_reactions;
 create policy creact_delete on public.chat_reactions for delete to authenticated using (user_id = (select auth.uid()));
 
 -- ---------------------------------------------------------------------
+-- Ankety v chatu kategorie (i v chatu trenérů 'T-U9'). Anketa je zpráva se sloupcem poll:
+--   {"q": otázka, "o": ["možnost 1", "možnost 2", …], "m": 1 = jde vybrat víc možností, "x": 1 = anketa je ukončená}
+-- Hlasy jsou v chat_poll_votes (kdo hlasoval, je vidět všem v chatu). Hlasuje se jen přes chat_poll_vote,
+-- ukončit anketu smí autor, trenér kategorie a správce (chat_poll_close). Smazaná zpráva = smazané hlasy.
+-- ---------------------------------------------------------------------
+alter table public.chat_messages add column if not exists poll jsonb;
+
+-- Anketa musí mít otázku a 2–10 různých neprázdných možností; jiné klíče nejsou povolené (aplikace je vkládá do stránky)
+create or replace function public.chat_poll_check() returns trigger
+language plpgsql security definer set search_path = public as
+$$ declare o jsonb; n int; begin
+  if new.poll is null then return new; end if;
+  if tg_op = 'UPDATE' and old.poll is null then raise exception 'Neplatná anketa.'; end if;
+  if jsonb_typeof(new.poll) <> 'object' or jsonb_typeof(new.poll -> 'q') <> 'string' or jsonb_typeof(new.poll -> 'o') <> 'array'
+     or length(btrim(new.poll ->> 'q')) not between 1 and 200
+     or exists (select 1 from jsonb_object_keys(new.poll) k where k not in ('q','o','m','x'))
+     or (new.poll ? 'm' and not public.att_int(new.poll -> 'm', 0, 1))
+     or (new.poll ? 'x' and not public.att_int(new.poll -> 'x', 1, 1))
+     or (tg_op = 'INSERT' and new.poll ? 'x') then
+    raise exception 'Neplatná anketa.';
+  end if;
+  o := new.poll -> 'o'; n := jsonb_array_length(o);
+  if n not between 2 and 10
+     or exists (select 1 from jsonb_array_elements(o) e where jsonb_typeof(e) <> 'string' or length(btrim(e #>> '{}')) not between 1 and 100)
+     or (select count(distinct lower(btrim(e #>> '{}'))) from jsonb_array_elements(o) e) <> n then
+    raise exception 'Anketa potřebuje 2 až 10 různých možností (každá nejvýš 100 znaků).';
+  end if;
+  if tg_op = 'UPDATE' and (new.poll - 'x') is distinct from (old.poll - 'x') then raise exception 'Anketu nejde změnit.'; end if;
+  return new;
+end $$;
+drop trigger if exists chat_poll_check on public.chat_messages;
+create trigger chat_poll_check before insert or update of poll on public.chat_messages
+  for each row execute function public.chat_poll_check();
+
+create table if not exists public.chat_poll_votes (
+  message_id bigint not null references public.chat_messages(id) on delete cascade,
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  opt        smallint not null check (opt between 0 and 9),                                  -- pořadí možnosti od 0
+  team       text not null default '',
+  user_name  text not null default '',
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id, opt)
+);
+create index if not exists chat_poll_votes_team_idx on public.chat_poll_votes(team, message_id);
+create index if not exists chat_poll_votes_user_idx on public.chat_poll_votes(user_id);
+alter table public.chat_poll_votes enable row level security;
+drop policy if exists cpoll_select on public.chat_poll_votes;
+create policy cpoll_select on public.chat_poll_votes for select to authenticated using (public.can_chat(team));
+-- zápis jen přes funkci chat_poll_vote (žádné pravidlo pro insert/update/delete)
+
+-- Hlas v anketě: opts = vybrané možnosti (prázdné pole = zrušit hlas). Předchozí hlas uživatele se nahradí.
+create or replace function public.chat_poll_vote(mid bigint, opts int[]) returns void
+language plpgsql security definer set search_path = public as
+$$ declare m public.chat_messages; o int[]; nm text; begin
+  select * into m from public.chat_messages where id = mid;
+  if not found or m.poll is null or not public.can_chat(m.team) then raise exception 'Anketa nenalezena.'; end if;
+  if coalesce(m.poll ->> 'x', '') = '1' then raise exception 'Anketa je už ukončená.'; end if;
+  select coalesce(array_agg(distinct x order by x), '{}') into o from unnest(coalesce(opts, '{}')) x;
+  if exists (select 1 from unnest(o) x where x < 0 or x >= jsonb_array_length(m.poll -> 'o')) then raise exception 'Neplatná možnost ankety.'; end if;
+  if cardinality(o) > 1 and coalesce(m.poll ->> 'm', '0') <> '1' then raise exception 'V této anketě jde vybrat jen jedna možnost.'; end if;
+  select p.name into nm from public.profiles p where p.id = auth.uid();
+  delete from public.chat_poll_votes v where v.message_id = mid and v.user_id = auth.uid();
+  insert into public.chat_poll_votes (message_id, user_id, opt, team, user_name)
+    select mid, auth.uid(), x, m.team, coalesce(nm, '') from unnest(o) x;
+end $$;
+
+-- Ukončení ankety (už nejde hlasovat, výsledky zůstanou): autor, trenér kategorie, správce
+create or replace function public.chat_poll_close(mid bigint) returns void
+language plpgsql security definer set search_path = public as
+$$ declare m public.chat_messages; begin
+  select * into m from public.chat_messages where id = mid;
+  if not found or m.poll is null or not public.can_chat(m.team) then raise exception 'Anketa nenalezena.'; end if;
+  if not (m.sender_id = auth.uid() or public.is_admin()
+          or (public.app_role() = 'c' and m.team in (public.app_team(), 'T-' || public.app_team()))) then
+    raise exception 'Anketu může ukončit jen její autor nebo trenér kategorie.';
+  end if;
+  update public.chat_messages set poll = poll || '{"x": 1}'::jsonb where id = mid;
+end $$;
+
+-- ---------------------------------------------------------------------
 -- Upozornění pro šéftrenéra mládeže (vybrané kategorie a druhy, viz head_wants)
 -- Nové akce, zrušení/změny a výsledky hlásí databáze sama (nezáleží na tom, zda trenér upozornil rodiče).
 -- ---------------------------------------------------------------------
@@ -1821,7 +1901,7 @@ alter default privileges in schema public revoke truncate, references, trigger o
 do $$ declare t text; begin
   foreach t in array array['chat_messages','attendance','notifications','events','club_messages','plan',
                            'nominations','player_payments','players','parent_players','profiles','results','teams','settings','direct_messages','coach_attendance','player_absence','absence_periods',
-                           'event_comments','venues','event_plans','notes','chat_reactions']
+                           'event_comments','venues','event_plans','notes','chat_reactions','chat_poll_votes']
   loop
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);

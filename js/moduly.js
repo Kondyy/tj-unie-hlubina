@@ -1376,8 +1376,8 @@ class Chat {
     const ct = team.startsWith('T-');                                  // interní chat trenérů kategorie
     return `<div class="card"><div class="pay"><b>${ct ? '🔒 Chat trenérů ' + team.slice(2) : '💬 Chat ' + team}</b><span class="mut">${ct ? 'jen trenéři kategorie ' + team.slice(2) : 'trenéři a rodiče kategorie ' + team}</span></div>
       <div class="chat" id="chat-box" data-k="${esc(team)}" style="margin-top:10px">${Model.chat(team).map(m => `<div class="bub ${m.fid == u.id ? 'me' : ''}">
-        <div class="nm"><b>${esc(m.f)}</b>${m.role == 'Trenér' || m.role == 'Šéftrenér' ? `<span class="pill ok">${esc(m.role)}</span>` : ''}</div>${ChatFiles.html(m)}${m.a && m.a.c ? '' : esc(m.x)}${Chat.foot(m, u)}</div>`).join('') || `<div class="empty" style="padding:14px"><div class="eic">${Icons.svg('chat')}</div><b>Zatím žádné zprávy</b><div class="mut">Napište první zprávu – uvidí ji ${ct ? 'trenéři' : 'trenéři a rodiče'} kategorie.</div></div>`}</div>
-      ${ChatFiles.pending(team)}<div class="cin">${ChatFiles.button()}<input id="chat-input" autocomplete="off" placeholder="Napište zprávu…" onkeydown="if(event.key==='Enter')Chat.send()"><button class="btn ok" onclick="Chat.send()">Odeslat</button></div>${Tpl.chips()}</div>`;
+        <div class="nm"><b>${esc(m.f)}</b>${m.role == 'Trenér' || m.role == 'Šéftrenér' ? `<span class="pill ok">${esc(m.role)}</span>` : ''}</div>${ChatFiles.html(m)}${m.p ? Chat.poll(m, u, team) : m.a && m.a.c ? '' : esc(m.x)}${Chat.foot(m, u)}</div>`).join('') || `<div class="empty" style="padding:14px"><div class="eic">${Icons.svg('chat')}</div><b>Zatím žádné zprávy</b><div class="mut">Napište první zprávu – uvidí ji ${ct ? 'trenéři' : 'trenéři a rodiče'} kategorie.</div></div>`}</div>
+      ${Chat.pollForm(team)}${ChatFiles.pending(team)}<div class="cin">${ChatFiles.button()}<button type="button" class="btn attb ${UI.poll && UI.poll.key == team ? 'on' : ''}" onclick="Chat.pollToggle()" aria-label="Vytvořit anketu" title="Vytvořit anketu">📊</button><input id="chat-input" autocomplete="off" placeholder="Napište zprávu…" onkeydown="if(event.key==='Enter')Chat.send()"><button class="btn ok" onclick="Chat.send()">Odeslat</button></div>${Tpl.chips()}</div>`;
   }
 
   /** Zprávy od vedení, které uživatel smí vidět (hromadné / jen trenérům / osobní). */
@@ -1441,6 +1441,87 @@ class Chat {
                        : sb.from('chat_reactions').upsert({message_id: id, user_id: u.id, kind: k}, {onConflict: 'message_id,user_id'});
     const r = await Sync.write('Reakci se nepodařilo uložit', q);
     if (!r) Sync.queueReload(['reacts']);
+  }
+  // ----- ankety (zpráva se sloupcem poll, hlasy v chat_poll_votes) -----
+  /** Anketa v bublině: možnosti s počtem hlasů a pruhem, klepnutím se hlasuje (znovu = zrušit), u počtu je vidět, kdo hlasoval. */
+  static poll(m, u, team) {
+    const P = m.p, id = +m.id; if (!P || !Array.isArray(P.o)) return esc(m.x);
+    const V = DB.votes[id] || [], voters = new Set(V.map(v => v.u)).size, mine = new Set(V.filter(v => v.u == u.id).map(v => +v.o));
+    const closed = P.x == 1, multi = P.m == 1;
+    const opts = P.o.map((t, i) => {
+      const who = V.filter(v => +v.o == i), n = who.length, pct = voters ? Math.round(n * 100 / voters) : 0, on = mine.has(i), wk = id + ':' + i;
+      const names = UI.pollWho == wk && n ? `<div class="pollwho">${who.map(v => v.u == u.id ? 'Vy' : esc(v.n || '?')).join(', ')}</div>` : '';
+      return `<div class="pollo"><button type="button" class="pollb ${on ? 'on' : ''}" ${closed ? 'disabled' : `onclick="Chat.vote(${id}, ${i})"`} aria-pressed="${on}">
+          <span class="pollbar" style="width:${pct}%"></span><span class="pollk">${multi ? (on ? '☑' : '☐') : (on ? '◉' : '○')}</span><span class="pollt">${esc(t)}</span></button>
+        <button type="button" class="polln ${UI.pollWho == wk ? 'on' : ''}" onclick="Chat.pollWhoShow('${wk}')" ${n ? '' : 'disabled'} aria-label="Kdo hlasoval: ${n}" title="Kdo hlasoval">${n}</button>${names}</div>`;
+    }).join('');
+    const canClose = !closed && (m.fid == u.id || u.r == 'a' || (u.r == 'c' && (team == u.team || team == 'T-' + u.team)));
+    return `<div class="poll"><div class="pollq">📊 ${esc(P.q)}</div>${opts}
+      <div class="pollf mut">${multi ? 'Více odpovědí' : 'Jedna odpověď'} · hlasovalo ${voters}${closed ? ' · <b>Anketa ukončena</b>' : ''}
+        ${canClose ? `<button type="button" class="pollx" onclick="Chat.pollClose(${id})">Ukončit anketu</button>` : ''}</div></div>`;
+  }
+  /** Formulář nové ankety nad polem pro zprávu (otevře ho tlačítko 📊). */
+  static pollForm(team) {
+    const P = UI.poll; if (!P || P.key != team) return '';
+    return `<div class="pollnew"><b>📊 Nová anketa</b>
+      <input id="poll-q" maxlength="200" autocomplete="off" placeholder="Otázka, např. Kdo pojede v sobotu na turnaj?" value="${esc(P.q)}" oninput="Chat.pollEdit('q', this.value)">
+      ${P.o.map((t, i) => `<div class="pollor"><input id="poll-o${i}" maxlength="100" autocomplete="off" placeholder="Možnost ${i + 1}" value="${esc(t)}" oninput="Chat.pollEdit(${i}, this.value)">${P.o.length > 2
+        ? `<button type="button" class="btn" onclick="Chat.pollDel(${i})" aria-label="Odebrat možnost ${i + 1}" title="Odebrat možnost">✕</button>` : ''}</div>`).join('')}
+      ${P.o.length < 10 ? `<button type="button" class="chip" onclick="Chat.pollAdd()">＋ Přidat možnost</button>` : ''}
+      <label class="pollm"><input type="checkbox" id="poll-m" ${P.m ? 'checked' : ''} onchange="Chat.pollEdit('m', this.checked)"> Jde vybrat víc možností</label>
+      <div class="pollbtn"><button type="button" class="btn" onclick="Chat.pollToggle()">Zrušit</button><button type="button" class="btn ok" onclick="Chat.pollSend()">Vytvořit anketu</button></div></div>`;
+  }
+  static chatKey() { const u = UI.user; return Model.coachLike(u) ? (UI.chatSub == 'coach' ? 'T-' + u.team : u.team) : UI.chatTeam; }
+  /** 📊: otevře / zavře formulář nové ankety. */
+  static pollToggle() {
+    const key = Chat.chatKey();
+    UI.poll = UI.poll && UI.poll.key == key ? null : {key, q: '', o: ['', ''], m: false};
+    UI.skipKeep = ['poll-q', 'poll-m', ...Array.from({length: 10}, (_, i) => 'poll-o' + i)];
+    App.render(); const q = $('#poll-q'); if (q) q.focus();
+  }
+  static pollEdit(k, v) { const P = UI.poll; if (!P) return; if (k == 'q') P.q = v; else if (k == 'm') P.m = !!v; else P.o[k] = v; }
+  static pollAdd() {
+    const P = UI.poll; if (!P || P.o.length >= 10) return; P.o.push('');
+    App.render(); const i = $('#poll-o' + (P.o.length - 1)); if (i) i.focus();
+  }
+  static pollDel(i) {
+    const P = UI.poll; if (!P || P.o.length <= 2) return; P.o.splice(i, 1);
+    UI.skipKeep = Array.from({length: 10}, (_, j) => 'poll-o' + j);     // pole se posunula, hodnoty vezmi z UI.poll
+    App.render();
+  }
+  /** Odešle anketu jako zprávu do chatu (ostatní dostanou upozornění jako na každou zprávu). */
+  static async pollSend() {
+    const u = UI.user, P = UI.poll; if (!P || UI.pollBusy || !Model.canChat(u, P.key)) return;
+    const q = P.q.trim(), o = P.o.map(s => s.trim()).filter(Boolean);
+    if (!q) return Sync.toast('Napište otázku ankety.');
+    if (o.length < 2) return Sync.toast('Anketa potřebuje aspoň 2 možnosti.');
+    if (new Set(o.map(s => s.toLowerCase())).size != o.length) return Sync.toast('Možnosti ankety se nesmí opakovat.');
+    const team = P.key, poll = {q, o}; if (P.m) poll.m = 1;
+    UI.pollBusy = true;
+    const r = await Sync.write('Anketu se nepodařilo vytvořit', sb.from('chat_messages').insert({team, body: '📊 Anketa: ' + q, poll}).select().single());
+    UI.pollBusy = false; if (!r) return;
+    UI.poll = null; UI.skipKeep = ['poll-q', 'poll-m', ...Array.from({length: 10}, (_, i) => 'poll-o' + i)];
+    if (!Model.chat(team).some(m => m.id == r.data.id)) Model.chat(team).push(Sync.chatRow(r.data));
+    UI.focusChat = true; App.render();
+  }
+  /** Hlas: jedna odpověď = klepnutí vybere (na stejnou možnost zruší), více odpovědí = klepnutí přepíná. Projeví se hned, databáze ho pak potvrdí. */
+  static async vote(id, i) {
+    const u = UI.user; if (!u || UI.offlineAt) return;
+    const m = Object.values(DB.chats).flat().find(x => x.id == id); if (!m || !m.p || m.p.x == 1) return;
+    const L = DB.votes[id] || [], mine = L.filter(v => v.u == u.id).map(v => +v.o);
+    const next = m.p.m == 1 ? (mine.includes(i) ? mine.filter(x => x != i) : [...mine, i].sort((a, b) => a - b)) : (mine.includes(i) ? [] : [i]);
+    DB.votes[id] = L.filter(v => v.u != u.id).concat(next.map(o => ({u: u.id, n: u.name || 'Vy', o})));
+    App.render();
+    const r = await Sync.write('Hlas se nepodařilo uložit', sb.rpc('chat_poll_vote', {mid: id, opts: next}));
+    if (!r) Sync.queueReload(['votes']);
+  }
+  static pollWhoShow(k) { UI.pollWho = UI.pollWho == k ? '' : k; App.render(); }
+  static async pollClose(id) {
+    if (UI.offlineAt || !confirm('Ukončit anketu? Hlasovat už nepůjde, výsledky zůstanou vidět.')) return;
+    const r = await Sync.write('Anketu se nepodařilo ukončit', sb.rpc('chat_poll_close', {mid: id}));
+    if (!r) return;
+    const m = Object.values(DB.chats).flat().find(x => x.id == id); if (m && m.p) m.p = {...m.p, x: 1};
+    App.render();
   }
   // ----- přílohy (fotky a soubory, viz ChatFiles) -----
   /** 📎: výběr fotky nebo souboru (na telefonu nabídne i fotoaparát a galerii). */

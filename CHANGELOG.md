@@ -6,6 +6,17 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 11. 12. 2026 (ankety v chatu)
+
+- V chatu kategorie i v chatu trenérů jde vytvořit **anketu**: tlačítko **📊** vedle pole pro zprávu otevře formulář (otázka, 2 až 10 možností, volitelně „Jde vybrat víc možností“). Ostatní dostanou upozornění jako na novou zprávu.
+- V anketě se hlasuje klepnutím na možnost, dalším klepnutím na tutéž možnost se hlas zruší (u jedné odpovědi klepnutí na jinou možnost hlas přesune). U každé možnosti je počet hlasů a pruh, klepnutím na počet se ukáže, **kdo hlasoval**.
+- Anketu může **ukončit** její autor, trenér kategorie a správce. Po ukončení už hlasovat nejde, výsledky zůstanou vidět.
+- Šéftrenér mládeže může v chatu anketu vytvořit a hlasovat (stejně jako psát zprávy), cizí ankety neukončuje.
+
+**V Supabase:** spusťte celý `schema.sql` (nový sloupec `chat_messages.poll`, tabulka `chat_poll_votes`, funkce `chat_poll_vote` a `chat_poll_close`).
+
+---
+
 ## 11. 12. 2026 (FAČR ID u hráčů)
 
 - **Nové:** u každého hráče se ukazuje jeho **FAČR ID** (registrační číslo z is.fotbal.cz), nebo červeně **„Neregistrován“**, když ID není vyplněné. Vidí ho trenér v seznamu hráčů i v kartě hráče a rodič v profilu dítěte.
