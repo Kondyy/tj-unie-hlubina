@@ -319,7 +319,7 @@ class Payments {
           if (!m) {
             const res = await Sync.write('Člena se nepodařilo založit', sb.from('players').insert({short_name: name, full_name: name, team: team || '—'}).select().single());
             if (!res) throw new Error('save');
-            m = Model.fillProfile({id: res.data.id, n: name, t: res.data.team, a: [0, 0], p: DB.payItems.map(() => 0), full: name}); DB.members.push(m); added++;
+            m = Model.fillProfile({id: res.data.id, n: name, t: res.data.team, a: [0, 0], p: DB.payItems.map(() => 0), full: name, facr: res.data.facr_id}); DB.members.push(m); added++;
           } else {
             updated++;
             if (team && team != m.t) { m.t = team; await Sync.write('Tým se nepodařilo změnit', sb.from('players').update({team}).eq('id', m.id)); }
@@ -1072,7 +1072,7 @@ class Roster {
               .map(([v, l]) => `<option value="${v}" ${UI.plAtt == v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           ${L.length < all.length ? `<div class="mut">Zobrazeno ${L.length} z ${all.length} hráčů · <a href="#" onclick="Roster.resetFilter();return false">zrušit filtr</a></div>` : ''}</div></div>
       <div class="plist">${L.map(m => `<div class="card pcard" onclick="Roster.open('${m.id}')">${Util.avatar(m, 44)}
-        <div class="pi"><b>${esc(m.full)}</b><div class="mut">#${m.no === '' ? '–' : m.no} · ${m.by ? 'ročník ' + m.by : 'ročník neuvedený'}${m.al || m.lim ? ' · <span title="Zdravotní poznámka">🩹</span>' : ''}</div></div>
+        <div class="pi"><b>${esc(m.full)}</b><div class="mut">#${m.no === '' ? '–' : m.no} · ${m.by ? 'ročník ' + m.by : 'ročník neuvedený'}${Util.facr(m) ? ' · ' + Util.facr(m) : ''}${m.al || m.lim ? ' · <span title="Zdravotní poznámka">🩹</span>' : ''}</div></div>
         <div class="pr"><b class="${Util.attCls(Model.attPct(m))}">${Model.attPct(m)} %</b><span class="mut" style="font-size:12px">${Model.attCount(m).join('/')}</span></div></div>`).join('')
         || '<div class="card mut">Žádný hráč neodpovídá filtru.</div>'}</div>
       <div class="col">${UI.addPlayer ? Roster.addForm() : `<button class="btn ok" style="width:100%" onclick="Roster.toggleAdd(true)">+ Přidat hráče</button>`}</div></div>`;
@@ -1117,7 +1117,7 @@ class Roster {
 
       <!-- a) FOTKA + hlavní údaje -->
       <div class="card" style="margin-top:10px;text-align:center">${Util.avatar(m, 104)}
-        <div style="margin-top:8px"><b style="font-size:18px">${esc(m.full)}</b><div class="mut">#${m.no === '' ? '–' : m.no} · ${Util.age(m)} · ${m.t}</div></div>
+        <div style="margin-top:8px"><b style="font-size:18px">${esc(m.full)}</b><div class="mut">#${m.no === '' ? '–' : m.no} · ${Util.age(m)} · ${m.t}</div>${Util.facr(m) ? `<div class="mut">${Util.facr(m)}</div>` : ''}</div>
         <div class="row" style="margin-top:10px;justify-content:center">
           <label class="btn" style="flex:none;cursor:pointer">📷 ${m.ph ? 'Změnit fotku' : 'Nahrát fotku'}<input type="file" accept="image/*" hidden onchange="Roster.photo('${id}',this)"></label>
           ${m.ph ? `<button class="btn" style="flex:none" onclick="Roster.editPhoto('${id}')">✂ Upravit</button><button class="btn" style="flex:none" onclick="Roster.removePhoto('${id}')">Odebrat</button>` : ''}</div>
@@ -1150,7 +1150,9 @@ class Roster {
       <div class="card"><b>🪪 Základní údaje</b>
         <label class="mut">Jméno a příjmení<input value="${esc(m.full)}" oninput="Roster.set('${id}','full',this.value)"></label>
         <div class="row"><label class="mut">Číslo dresu<input type="number" min="0" max="99" value="${m.no}" oninput="Roster.setNum('${id}','no',this.value)"></label>
-          <label class="mut">Ročník narození<input type="number" min="2005" max="2026" value="${m.by}" oninput="Roster.setNum('${id}','by',this.value)"></label></div></div>
+          <label class="mut">Ročník narození<input type="number" min="2005" max="2026" value="${m.by}" oninput="Roster.setNum('${id}','by',this.value)"></label></div>
+        ${m.facr === undefined ? '' : `<label class="mut">FAČR ID<input inputmode="numeric" maxlength="10" value="${esc(m.facr)}" placeholder="Neregistrován" oninput="Roster.setFacr('${id}',this)"></label>
+        <div class="mut">Registrační číslo hráče ve FAČR. Prázdné = hráč se ukazuje jako „Neregistrován“. <a href="https://is.fotbal.cz/members?discipline=football" target="_blank" rel="noopener">🔎 Dohledat na is.fotbal.cz</a></div>`}</div>
 
       <!-- c) KONTAKTY NA RODIČE (rychlý prokliknutí: telefon, SMS, e-mail) -->
       <div class="card"><b>👪 Kontakty na rodiče</b>
@@ -1240,6 +1242,7 @@ class Roster {
   static toggleAdd(on) { UI.addPlayer = on; UI.playerMsg = ''; App.render(); }
   static bump(id, key) { Model.byId(id)[key]++; App.render(); Sync.savePlayer(id, true); }              // +1 zápas / +1 gól
   static set(id, key, val)    { Model.byId(id)[key] = val; Sync.savePlayer(id); }                       // textové pole (bez překreslení → neztratí se kurzor)
+  static setFacr(id, el)     { const v = el.value.replace(/\D/g, '').slice(0, 10); if (el.value != v) el.value = v; Model.byId(id).facr = v; Sync.savePlayer(id); }   // FAČR ID – jen číslice
   static setNum(id, key, val) { Model.byId(id)[key] = val === '' ? '' : +val; Sync.savePlayer(id); }    // číselné pole
   static setDoc(id, val)      { DB.docs[Model.byId(id).n] = val; App.render(); Sync.savePlayer(id, true); }   // stav zdravotní prohlídky
   static addParent(id)   { Model.byId(id).par.push({n:'', ph:'', em:''}); App.render(); Sync.savePlayer(id, true); }
@@ -1285,7 +1288,7 @@ class Roster {
     }
     if (r.error) { UI.playerMsg = '⚠ Hráče se nepodařilo uložit: ' + r.error.message; return App.render(); }
     const p = r.data;
-    DB.members.push(Model.fillProfile({id: p.id, n: p.short_name, t: p.team, a: [0, 0], p: DB.payItems.map(() => 0), full: p.full_name, no: p.jersey_no == null ? '' : p.jersey_no, by: p.birth_year == null ? '' : p.birth_year}));
+    DB.members.push(Model.fillProfile({id: p.id, n: p.short_name, t: p.team, a: [0, 0], p: DB.payItems.map(() => 0), full: p.full_name, no: p.jersey_no == null ? '' : p.jersey_no, by: p.birth_year == null ? '' : p.birth_year, facr: p.facr_id}));
     DB.docs[p.short_name] = 'wait';
     UI.addPlayer = false; UI.playerMsg = ''; UI.player = p.id;
     App.render();
@@ -1389,12 +1392,12 @@ class Chat {
 
   static RX = [[1, '👍', 'Palec nahoru'], [-1, '👎', 'Palec dolů']];
   /** Spodek zprávy (jako WhatsApp): vlevo dané reakce s počty, vpravo čas a malé „+“, které otevře výběr 👍 / 👎.
-      Klik na reakci s počtem ji přidá / zruší; najetím myší (na telefonu podržením) se ukáže, kdo reagoval. */
+      Klepnutí na reakce s počty otevře okno, kdo a jakou reakcí reagoval (Chat.whoModal); přidat / změnit reakci jde přes „+“. */
   static foot(m, u) {
     const L = DB.reacts[m.id] || [], mine = (L.find(r => r.u == u.id) || {}).k || 0, id = +m.id;
     const chips = Chat.RX.map(([k, ic, lbl]) => { const who = L.filter(r => r.k == k), n = who.length; if (!n) return '';
-      return `<button type="button" class="rxb ${mine == k ? 'on' : ''}" onclick="Chat.react(${id}, ${k})" aria-pressed="${mine == k}"
-        aria-label="${lbl}: ${n}" title="${esc(who.map(r => r.u == u.id ? 'Vy' : r.n).join(', '))}">${ic}<span>${n}</span></button>`; }).join('');
+      return `<button type="button" class="rxb ${mine == k ? 'on' : ''}" onclick="Chat.who(${id})" aria-haspopup="dialog"
+        aria-label="${lbl}: ${n}. Kdo reagoval" title="${esc(who.map(r => r.u == u.id ? 'Vy' : r.n).join(', '))}">${ic}<span>${n}</span></button>`; }).join('');
     const pick = UI.rxOpen == id ? `<div class="rxpk" role="menu">${Chat.RX.map(([k, ic, lbl]) =>
       `<button type="button" role="menuitem" class="${mine == k ? 'on' : ''}" onclick="Chat.react(${id}, ${k})" aria-label="${lbl}" title="${lbl}">${ic}</button>`).join('')}</div>` : '';
     return `<div class="ft"><div class="rx">${chips}</div><span class="tm">${esc(m.t)}</span>
@@ -1402,6 +1405,27 @@ class Chat {
   }
   /** Otevře / zavře výběr reakce u zprávy. */
   static pick(id) { UI.rxOpen = UI.rxOpen == id ? 0 : id; App.render(); }
+  /** Okno „Kdo reagoval“ u zprávy (UI.rxWho = id zprávy). */
+  static who(id) { UI.rxOpen = 0; UI.rxWho = id; UI.rxTab = 0; App.render(); }
+  static whoTab(k) { UI.rxTab = k; App.render(); }
+  static whoClose() { UI.rxWho = 0; App.render(); }
+  /** Seznam lidí, kteří na zprávu reagovali, a jakou reakcí. Nahoře záložky Vše / 👍 / 👎 s počty (jako WhatsApp),
+      vlastní reakce je první a jde ji tady odebrat. Data bere z DB.reacts, takže se obnovuje spolu s chatem. */
+  static whoModal() {
+    const u = UI.user, id = +UI.rxWho, L = DB.reacts[id] || [];
+    if (!L.length) { UI.rxWho = 0; return ''; }                         // poslední reakce zmizela → okno zavřít
+    const ic = k => (Chat.RX.find(x => x[0] == k) || [0, '❔'])[1];
+    const tabs = [[0, 'Vše', L.length], ...Chat.RX.map(([k, i]) => [k, i, L.filter(r => r.k == k).length]).filter(t => t[2])];
+    const tab = tabs.some(t => t[0] == UI.rxTab) ? UI.rxTab : 0;
+    const rows = L.filter(r => !tab || r.k == tab).slice()
+      .sort((a, b) => (b.u == u.id) - (a.u == u.id) || String(a.n).localeCompare(String(b.n), 'cs'));
+    return `<div class="mo" onclick="if(event.target==this)Chat.whoClose()"><div class="card rxw" role="dialog" aria-modal="true" aria-labelledby="rxw-h">
+      <div class="pay"><b id="rxw-h">Kdo reagoval</b><button type="button" class="btn rxw-x" onclick="Chat.whoClose()" aria-label="Zavřít">✕</button></div>
+      <div class="row rxw-t" role="tablist">${tabs.map(([k, l, n]) => `<button type="button" role="tab" class="chip ${tab == k ? 'on' : ''}" aria-selected="${tab == k}" onclick="Chat.whoTab(${k})">${l} <b>${n}</b></button>`).join('')}</div>
+      <ul class="rxw-l">${rows.map(r => r.u == u.id
+        ? `<li><span class="rxw-e">${ic(r.k)}</span><span class="rxw-n"><b>Vy</b><button type="button" class="rxw-del" onclick="Chat.react(${id}, ${r.k})">Klepnutím odeberete</button></span></li>`
+        : `<li><span class="rxw-e">${ic(r.k)}</span><span class="rxw-n">${esc(r.n || 'Neznámý uživatel')}</span></li>`).join('')}</ul></div></div>`;
+  }
 
   // ----- akce -----
   static show(sub, team) { UI.chatSub = sub; if (team) UI.chatTeam = team; App.render(); }
@@ -1557,6 +1581,7 @@ class Chat {
 
 // Klik kamkoli mimo výběr reakce ho zavře
 document.addEventListener('click', e => { if (UI.rxOpen && !e.target.closest('.rxpk,.rxadd')) { UI.rxOpen = 0; App.render(); } });
+document.addEventListener('keydown', e => { if (e.key == 'Escape' && UI.rxWho) Chat.whoClose(); });
 
 
 /* ---------------------------------------------------------------------
@@ -2423,7 +2448,7 @@ class KidProfile {
       <div class="row">${[[pct + ' %', 'Docházka', Util.attCls(pct)], [m.mp, 'Odehrané zápasy', ''], [m.gl, 'Vstřelené góly', '']]
         .map(([v, l, c]) => `<div class="card stat"><b class="${c}">${v}</b><span class="mut">${l}</span></div>`).join('')}</div>
       <div class="card"><b>🧾 Základní údaje</b>
-        ${row('Jméno', esc(m.full || m.n))}${row('Kategorie', esc(m.t))}${row('Číslo dresu', m.no === '' ? '—' : esc(m.no))}${row('Ročník narození', m.by === '' ? '—' : esc(m.by))}
+        ${row('Jméno', esc(m.full || m.n))}${row('Kategorie', esc(m.t))}${row('Číslo dresu', m.no === '' ? '—' : esc(m.no))}${row('Ročník narození', m.by === '' ? '—' : esc(m.by))}${Util.facr(m) ? row('FAČR ID', Util.facr(m).replace(/^FAČR /, '')) : ''}
         <div class="pl"><span class="mut">Zdravotní prohlídka</span><span class="pill ${doc[1]}">${doc[0]}</span></div></div>
       ${KidEdit.card(m)}
       ${Absence.card(m.n)}
@@ -2820,7 +2845,7 @@ class Settings {
     const mem = u.r == 'p' ? (u.kids || []).map(n => Model.member(n)).filter(Boolean) : u.r == 'c' ? Model.membersOf(u.team) : DB.members.slice();
     const teams = new Set(mem.map(m => m.t));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mem.map(m => { const [ps, tt] = Model.attCount(m);
-      return {'Hráč': m.full || m.n, 'Kategorie': m.t, 'Číslo dresu': m.no, 'Účast (tréninky)': ps, 'Počet tréninků': tt, 'Účast %': Model.attPct(m), 'Odehrané zápasy': m.mp, 'Góly': m.gl}; })), 'Hráči');
+      return {'Hráč': m.full || m.n, 'Kategorie': m.t, 'Číslo dresu': m.no, ...(m.facr === undefined ? {} : {'FAČR ID': m.facr || 'Neregistrován'}), 'Účast (tréninky)': ps, 'Počet tréninků': tt, 'Účast %': Model.attPct(m), 'Odehrané zápasy': m.mp, 'Góly': m.gl}; })), 'Hráči');
     if (u.r != 'p') {
       const co = Object.values(DB.users).filter(x => x.r == 'c' && (u.r != 'c' || x.team == u.team)).map(x => { const st = Model.coachStats(x.id);
         return {'Trenér': x.name, 'Kategorie': x.team, 'Účast (tréninky)': st.p, 'Počet tréninků': st.t, 'Účast %': st.pct}; });
@@ -2894,7 +2919,7 @@ class Push {
 
 /* ---------------------------------------------------------------------
    Import – hromadný import z Excelu (VEDENÍ / SPRÁVCE), dva oddělené importy s vlastní předlohou:
-   1) HRÁČI:  Jméno hráče | Kategorie | Číslo dresu | Ročník   (hráč, který už v kategorii je, se přeskočí)
+   1) HRÁČI:  Jméno hráče | Kategorie | Číslo dresu | Ročník | FAČR ID   (hráč, který už v kategorii je, se nezakládá znovu – jen se mu doplní FAČR ID)
    2) RODIČE: Rodič | E-mail | Telefon | Heslo | Jméno hráče (dítě) | Kategorie   (dítě už musí být v soupisce)
       Rodič s e-mailem dostane účet (heslo se vygeneruje, není-li uvedeno) a přiřadí se mu dítě; existující účet se jen propojí.
       Sourozenci: jeden řádek na každé dítě se stejným e-mailem.
@@ -2905,6 +2930,7 @@ class Import {
     team:   ['tym', 'kategorie'],
     no:     ['cislo', 'cislo dresu', 'dres'],
     year:   ['rocnik', 'rok narozeni'],
+    facr:   ['facr id', 'id facr', 'facr', 'id clena', 'cislo clena', 'registracni cislo', 'id hrace'],
     pname:  ['rodic', 'jmeno rodice', 'rodic jmeno', 'zakonny zastupce'],
     email:  ['e-mail', 'email', 'e-mail rodice', 'email rodice', 'rodic e-mail', 'rodic email'],
     phone:  ['telefon', 'telefon rodice', 'rodic telefon', 'tel', 'mobil'],
@@ -2916,7 +2942,7 @@ class Import {
     const i = UI.imp && UI.imp.kind == kind ? UI.imp : null, P = kind == 'players';
     return `<div class="card"><b>${P ? '📥 Import hráčů z Excelu' : '👪 Import rodičů z Excelu'}</b>
       <div class="mut">${P
-        ? 'Sloupce: <b>Jméno hráče, Kategorie, Číslo dresu, Ročník</b> (poslední dva jsou volitelné). Hráč, který už v kategorii je, se přeskočí.'
+        ? 'Sloupce: <b>Jméno hráče, Kategorie, Číslo dresu, Ročník, FAČR ID</b> (poslední tři jsou volitelné). Hráč, který už v kategorii je, se znovu nezakládá – vyplněné FAČR ID se mu jen doplní.'
         : 'Sloupce: <b>Rodič, E-mail, Telefon, Heslo, Jméno hráče (dítě), Kategorie</b> (telefon a heslo jsou volitelné). Dítě už musí být v soupisce – nejdřív naimportujte hráče. Rodič s e-mailem dostane přihlašovací účet; u sourozenců dejte každé dítě na samostatný řádek se stejným e-mailem. Předloha už obsahuje vaši soupisku – stačí doplnit rodiče.'}</div>
       <div class="row" style="margin-top:8px"><button class="btn" onclick="Import.template('${kind}')">⬇ Stáhnout předlohu</button>
         <label class="btn" style="cursor:pointer;text-align:center">📂 Vybrat soubor<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="Import.read(this,'${kind}')"></label></div>
@@ -2936,7 +2962,7 @@ class Import {
     const d = i.done, P = i.kind == 'players';
     return `<div style="margin-top:10px;border-top:1px solid var(--bd);padding-top:8px">
       <div class="cg"><b>✔ Import dokončen</b></div>
-      <div>${P ? `Nových hráčů: <b>${d.newPlayers}</b> · přeskočeno (už existují): <b>${d.skipped}</b>` : `Nových účtů rodičů: <b>${d.accounts}</b> · propojeno s existujícím účtem: <b>${d.linked}</b>`}</div>
+      <div>${P ? `Nových hráčů: <b>${d.newPlayers}</b> · doplněno FAČR ID: <b>${d.facr}</b> · přeskočeno (už existují): <b>${d.skipped}</b>` : `Nových účtů rodičů: <b>${d.accounts}</b> · propojeno s existujícím účtem: <b>${d.linked}</b>`}</div>
       ${d.errors.length ? `<div class="warn" style="margin-top:6px">⚠ Chyby (${d.errors.length}):<br>${d.errors.slice(0, 12).map(esc).join('<br>')}</div>` : ''}
       ${d.creds.length ? `<div class="mut" style="margin-top:8px">Přístupové údaje nových účtů vidíte jen teď – stáhněte je a předejte rodičům. Po prvním přihlášení si rodič heslo změní.</div>
         <button class="btn ok" style="width:100%;margin-top:6px" onclick="Import.creds()">⬇ Stáhnout přístupy (Excel)</button>` : ''}
@@ -2949,18 +2975,18 @@ class Import {
   static template(kind) {
     if (!window.XLSX) return alert('Knihovnu pro Excel se nepodařilo načíst.');
     const P = kind == 'players', wb = XLSX.utils.book_new();
-    const head = P ? ['Jméno hráče', 'Kategorie', 'Číslo dresu', 'Ročník'] : ['Rodič', 'E-mail', 'Telefon', 'Heslo', 'Jméno hráče (dítě)', 'Kategorie'];
+    const head = P ? ['Jméno hráče', 'Kategorie', 'Číslo dresu', 'Ročník', 'FAČR ID'] : ['Rodič', 'E-mail', 'Telefon', 'Heslo', 'Jméno hráče (dítě)', 'Kategorie'];
     let rows;
-    if (P) rows = [['Adam Novák', CONFIG.planner.teams[0] || 'U9', 7, 2017]];
+    if (P) rows = [['Adam Novák', CONFIG.planner.teams[0] || 'U9', 7, 2017, '']];
     else {
       rows = DB.members.slice().sort((a, b) => (a.t + a.full).localeCompare(b.t + b.full, 'cs')).map(m => ['', '', '', '', m.full || m.n, m.t]);
       if (!rows.length) rows = [['Petr Novák', 'petr@email.cz', '+420 777 111 222', '', 'Adam Novák', CONFIG.planner.teams[0] || 'U9']];
     }
     const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
-    ws['!cols'] = (P ? [28, 12, 13, 9] : [24, 28, 18, 14, 28, 11]).map(w => ({wch: w}));
+    ws['!cols'] = (P ? [28, 12, 13, 9, 12] : [24, 28, 18, 14, 28, 11]).map(w => ({wch: w}));
     XLSX.utils.book_append_sheet(wb, ws, P ? 'Hráči' : 'Rodiče');
     const help = P
-      ? [['Návod'], ['Jméno hráče – jméno a příjmení (povinné)'], ['Kategorie – ' + CONFIG.planner.teams.join(', ') + ' (povinné)'], ['Číslo dresu, Ročník – nepovinné'], ['Ukázkový řádek před nahráním přepište nebo smažte.']]
+      ? [['Návod'], ['Jméno hráče – jméno a příjmení (povinné)'], ['Kategorie – ' + CONFIG.planner.teams.join(', ') + ' (povinné)'], ['Číslo dresu, Ročník – nepovinné'], ['FAČR ID – registrační číslo z is.fotbal.cz, nepovinné (prázdné = Neregistrován). U hráče, který už v aplikaci je, se jen doplní.'], ['Ukázkový řádek před nahráním přepište nebo smažte.']]
       : [['Návod'], ['Rodič – jméno rodiče'], ['E-mail – povinný, slouží k přihlášení'], ['Telefon, Heslo – nepovinné (bez hesla se vygeneruje)'], ['Jméno hráče (dítě) a Kategorie – dítě musí být v soupisce'], ['Sourozenci: každé dítě na vlastním řádku se stejným e-mailem.'], ['Řádky bez rodiče a e-mailu se přeskočí.']];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(help), 'Návod');
     XLSX.writeFile(wb, P ? 'predloha-import-hracu.xlsx' : 'predloha-import-rodicu.xlsx');
@@ -3002,8 +3028,9 @@ class Import {
         if (!player && !team) return;                                           // prázdný řádek
         if (!player) return errors.push(`Řádek ${n}: chybí jméno hráče`);
         if (!teams.includes(team)) return errors.push(`Řádek ${n} (${player}): neznámá kategorie „${team || '—'}“ (existují: ${teams.join(', ')})`);
-        const no = Import.pick(r, C.no), year = Import.pick(r, C.year);
-        rows.push({n, player, team, no: no === '' || isNaN(+no) ? null : +no, year: year === '' || isNaN(+year) ? null : +year});
+        const no = Import.pick(r, C.no), year = Import.pick(r, C.year), facr = Import.pick(r, C.facr).replace(/\s/g, '');
+        if (facr && !/^[0-9]{1,10}$/.test(facr)) return errors.push(`Řádek ${n} (${player}): FAČR ID „${facr}“ musí být jen číslo`);
+        rows.push({n, player, team, no: no === '' || isNaN(+no) ? null : +no, year: year === '' || isNaN(+year) ? null : +year, facr});
         const key = Util.norm(player) + '|' + team;
         if (DB.members.some(m => Util.norm(m.full || m.n) == Util.norm(player) && m.t == team) || seen.has(key)) existing++; else newPlayers++;
         seen.add(key);
@@ -3036,12 +3063,13 @@ class Import {
     const w = r.player.split(/\s+/);
     let n = w.length > 1 ? w[0] + ' ' + w.slice(1).join(' ')[0] + '.' : w[0];
     const row = {short_name: n, full_name: r.player, team: r.team, jersey_no: r.no, birth_year: r.year};
+    if (r.facr) row.facr_id = r.facr;
     let res = await sb.from('players').insert(row).select().single();
     for (let k = 2; res.error && res.error.code == '23505' && k < 12; k++) {          // krátké jméno už existuje → "Adam N. (2)"
       row.short_name = n + ' (' + k + ')'; res = await sb.from('players').insert(row).select().single();
     }
     if (res.error) throw new Error(res.error.message);
-    const p = res.data, m = Model.fillProfile({id: p.id, n: p.short_name, t: p.team, a: [0, 0], p: DB.payItems.map(() => 0), vs: p.vs, full: p.full_name, no: p.jersey_no == null ? '' : p.jersey_no, by: p.birth_year == null ? '' : p.birth_year});
+    const p = res.data, m = Model.fillProfile({id: p.id, n: p.short_name, t: p.team, a: [0, 0], p: DB.payItems.map(() => 0), vs: p.vs, full: p.full_name, no: p.jersey_no == null ? '' : p.jersey_no, by: p.birth_year == null ? '' : p.birth_year, facr: p.facr_id});
     DB.members.push(m); DB.docs[p.short_name] = 'wait';
     return m;
   }
@@ -3049,14 +3077,19 @@ class Import {
   static async run() {
     const i = UI.imp; if (!i || i.running) return;
     i.running = true; i.progress = '0/' + i.rows.length; App.render();
-    const out = {newPlayers: 0, skipped: 0, accounts: 0, linked: 0, errors: [], creds: []}, byEmail = {};
+    const out = {newPlayers: 0, skipped: 0, facr: 0, accounts: 0, linked: 0, errors: [], creds: []}, byEmail = {};
     Object.values(DB.users).forEach(u => { if (u.email) byEmail[u.email.toLowerCase()] = {id: u.id, r: u.r}; });
     for (let k = 0; k < i.rows.length; k++) {
       const r = i.rows[k];
       try {
         if (i.kind == 'players') {
-          if (DB.members.some(x => Util.norm(x.full || x.n) == Util.norm(r.player) && x.t == r.team)) out.skipped++;
-          else { await Import.addPlayer(r); out.newPlayers++; }
+          const ex = DB.members.find(x => Util.norm(x.full || x.n) == Util.norm(r.player) && x.t == r.team);
+          if (!ex) { await Import.addPlayer(r); out.newPlayers++; }
+          else if (r.facr && ex.facr !== undefined && ex.facr != r.facr) {   // existující hráč: jen doplnit / opravit FAČR ID
+            const { error } = await sb.from('players').update({facr_id: r.facr}).eq('id', ex.id);
+            if (error) throw new Error(error.message);
+            ex.facr = r.facr; out.facr++;
+          } else out.skipped++;
         } else {
           const m = Model.byId(r.mid); if (!m) throw new Error('dítě už v soupisce není');
           let u = byEmail[r.email];
