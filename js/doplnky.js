@@ -637,26 +637,27 @@ class Captcha {
 
 /* ---------------------------------------------------------------------
    Week – přepínání týdnů ‹ › v Přehledu (rodič), Trénincích a Zápasech (trenér).
-   Výchozí je aktuální týden Po–Ne; dopředu lze až 4 týdny.
+   Výchozí je aktuální týden Po–Ne; dopředu i dozadu lze až 4 týdny.
    --------------------------------------------------------------------- */
 class Week {
-  static MAX = 4;
+  static MAX = 4;                           // nejvýš 4 týdny dopředu
+  static MIN = -4;                          // nejvýš 4 týdny dozadu
   static TABS = ['cal', 'att', 'ev'];       // záložky s přepínačem; jinde se aplikace vrátí na aktuální týden
   static seq = 0;
-  static label(n) { return n == 0 ? 'Tento týden' : n == 1 ? 'Příští týden' : `Za ${n} ${n < 5 ? 'týdny' : 'týdnů'}`; }
+  static label(n) { return n == 0 ? 'Tento týden' : n == 1 ? 'Příští týden' : n == -1 ? 'Minulý týden' : n < 0 ? `Před ${-n} týdny` : `Za ${n} ${n < 5 ? 'týdny' : 'týdnů'}`; }
   /** Lišta ‹ Tento týden 16. 11. – 22. 11. › (+ návrat na aktuální týden). */
   static bar() {
     const n = UI.wk, a = Util.dayDate(0), b = Util.dayDate(6), f = x => `${x.getDate()}. ${x.getMonth() + 1}.`;
-    return `<div class="wknav"><button class="ib" ${n <= 0 ? 'disabled' : ''} onclick="Week.go(${n - 1})" aria-label="Předchozí týden">‹</button>
+    return `<div class="wknav"><button class="ib" ${n <= Week.MIN ? 'disabled' : ''} onclick="Week.go(${n - 1})" aria-label="Předchozí týden">‹</button>
       <div class="wkt"><b>${Week.label(n)}</b><span>${f(a)} – ${f(b)}</span></div>
       <button class="ib" ${n >= Week.MAX ? 'disabled' : ''} onclick="Week.go(${n + 1})" aria-label="Další týden">›</button></div>
       ${n ? '<button class="chip wkback" onclick="Week.go(0)">↩ Zpět na tento týden</button>' : ''}`;
   }
   /** Místo prázdného seznamu při načítání týdne. */
   static empty() { return UI.wkBusy ? '<div class="card mut">⏳ Načítám týden…</div>' : ''; }
-  /** Přepne na týden n (0 = aktuální) a načte jeho tréninky a zápasy. */
+  /** Přepne na týden n (0 = aktuální, záporné = minulé) a načte jeho tréninky a zápasy. */
   static async go(n) {
-    n = Math.max(0, Math.min(Week.MAX, n));
+    n = Math.max(Week.MIN, Math.min(Week.MAX, n));
     if (n == UI.wk && !UI.wkBusy) return;
     const my = ++Week.seq, back = {wk: UI.wk, ev: DB.events, ep: DB.eplans};
     UI.wk = n; UI.wkBusy = true; UI.attEvent = 0; UI.matchEvent = 0; UI.nomEvent = 0; UI.meetEdit = 0;

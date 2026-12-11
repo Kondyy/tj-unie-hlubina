@@ -363,7 +363,7 @@ class Sync {
     /** Události zobrazovaného týdne (UI.wk) */
     events: async () => {
       const wk = UI.wk, a = Util.iso(Util.dayDate(0)), b = Util.iso(Util.dayDate(6));
-      try { await sb.rpc('sync_plan_events', {week_start: a}); } catch (e) { console.warn('sync_plan_events', e); }   // tréninky vzniklé z rozvrhu hřišť (idempotentní)
+      if (wk >= 0) try { await sb.rpc('sync_plan_events', {week_start: a}); } catch (e) { console.warn('sync_plan_events', e); }   // tréninky vzniklé z rozvrhu hřišť (idempotentní; minulé týdny se zpětně nedoplňují)
       const ev = await Sync.fetchAll('events', q => q.gte('event_date', a).lte('event_date', b).order('id'));
       if (wk != UI.wk) return;                                        // mezitím se přepnul týden → načte ho jiné volání
       DB.events = ev.map(e => ({id: e.id, k: e.kind, tm: e.team, d: Util.dayIndex(e.event_date), t: e.time, te: e.time_end || '', pl: e.place, m: e.meet, c: e.coach, o: e.opponent || '', x: e.cancelled ? 1 : 0, nc: e.nom_closed ? 1 : 0,
