@@ -254,6 +254,8 @@ class Util {
   /** Stabilní odstín barvy podle textu (pro avatary). */
   static hue(s) { return [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7); }
   /** Věk a ročník hráče: "9 let (ročník 2017)". */
+  /** FAČR ID hráče jako text: číslo, nebo „Neregistrován“. Prázdný řetězec, když databáze sloupec ještě nemá (neukazuje se nic). */
+  static facr(m) { return m.facr === undefined ? '' : m.facr ? 'FAČR ' + esc(m.facr) : '<span class="cr">Neregistrován</span>'; }
   static age(m) { return m.by ? `${new Date().getFullYear() - m.by} let (ročník ${m.by})` : 'ročník neuvedený'; }
   /** Iniciály hráče z celého jména. */
   static initials(m) { return (m.full || m.n).split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase(); }

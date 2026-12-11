@@ -342,7 +342,8 @@ class Sync {
         const par = Array.isArray(p.parents) && p.parents.length ? p.parents.map(x => ({n: x.n || '', ph: x.ph || '', em: x.em || ''})) : [{n:'', ph:'', em:''}];
         return {id: p.id, n: p.short_name, t: p.team, a: [p.att_present, p.att_total], p: DB.payItems.map(i => paid.has(p.id + '|' + i.id) ? 1 : 0), vs: p.vs,
                 full: p.full_name, no: p.jersey_no == null ? '' : p.jersey_no, by: p.birth_year == null ? '' : p.birth_year, par,
-                al: p.allergies, lim: p.limitations, tn: note[p.id] || '', mp: p.matches, gl: p.goals, ph: p.photo || ''};
+                al: p.allergies, lim: p.limitations, tn: note[p.id] || '', mp: p.matches, gl: p.goals, ph: p.photo || '',
+                facr: p.facr_id};                                    // FAČR ID ('' = neregistrován; undefined = sloupec v databázi ještě není)
       });
     },
     /** Účty + vazby rodič ↔ dítě → DB.users (vedení vidí všechny, ostatní jen sebe) */
@@ -599,9 +600,10 @@ class Sync {
       try {
         const m = Model.byId(id);
         if (m) {
-          await Sync.write('Hráče se nepodařilo uložit', sb.from('players').update({
-            full_name: m.full, jersey_no: m.no === '' ? null : m.no, birth_year: m.by === '' ? null : m.by, allergies: m.al, limitations: m.lim,
-            matches: m.mp, goals: m.gl, photo: m.ph || '', doc_status: DB.docs[m.n] || 'wait', parents: m.par}).eq('id', id));
+          const row = {full_name: m.full, jersey_no: m.no === '' ? null : m.no, birth_year: m.by === '' ? null : m.by, allergies: m.al, limitations: m.lim,
+            matches: m.mp, goals: m.gl, photo: m.ph || '', doc_status: DB.docs[m.n] || 'wait', parents: m.par};
+          if (m.facr !== undefined) row.facr_id = m.facr;                // jen když databáze sloupec už má (po spuštění schema.sql)
+          await Sync.write('Hráče se nepodařilo uložit', sb.from('players').update(row).eq('id', id));
           await Sync.write('Poznámku trenéra se nepodařilo uložit', sb.from('player_coach').upsert({player_id: id, trainer_note: m.tn || ''}));
         }
       } catch (e) { console.error(e); }
