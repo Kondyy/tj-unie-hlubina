@@ -17,6 +17,15 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 11. 12. 2026 (chat: kdo reagoval)
+
+- Klepnutím na reakce pod zprávou (👍 3, 👎 1) se otevře okno **Kdo reagoval**: seznam lidí a u každého, jakou reakcí reagoval. Nahoře jsou záložky **Vše / 👍 / 👎** s počty, vaše reakce je první a jde ji tam klepnutím odebrat.
+- Přidat nebo změnit reakci jde dál přes malé **+** u času zprávy.
+
+**V Supabase:** nic.
+
+---
+
 ## 16. 11. 2026 (bezpečnost: přílohy v chatu)
 
 - **Opraveno:** přes upravenou přílohu zprávy (rozměry fotky, velikost souboru) šlo do chatu vložit kód, který by se spustil ostatním, kteří chat otevřou. Aplikace teď rozměry a velikost bere jen jako čísla a databáze přílohu s neplatnými údaji (jiné klíče, ne-čísla, nepovolený typ souboru) odmítne.

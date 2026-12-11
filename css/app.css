@@ -185,6 +185,16 @@ html[data-theme="light"] .bub.me{background:#dbe6fb;border-color:#b9cdf5}
 .bub .rx:empty{display:none}
 .rxb{display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;border:1px solid var(--bd);background:var(--gl2);color:var(--tx);font:inherit;font-size:12px;line-height:1.2;cursor:pointer}
 .rxb span{font-size:11px;font-weight:600}
+/* okno „Kdo reagoval“ */
+.mo .card.rxw{max-width:360px}
+.rxw-x{flex:none;padding:4px 10px}
+.rxw-t{margin:10px 0 4px;gap:6px}
+.rxw-l{list-style:none;margin:0;padding:0}
+.rxw-l li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--bd)}
+.rxw-l li:last-child{border-bottom:0}
+.rxw-e{font-size:20px;line-height:1;flex:none}
+.rxw-n{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.rxw-del{background:none;border:0;padding:0;margin-top:2px;color:var(--mut);font:inherit;font-size:12px;text-align:left;cursor:pointer;text-decoration:underline}
 .rxb.on{background:rgba(36,82,161,.35);border-color:rgba(100,140,230,.8)}
 .bub.me .rxb.on{background:rgba(227,30,38,.35);border-color:rgba(240,110,115,.8)}
 html[data-theme="light"] .rxb.on{background:#dbe6fb;border-color:#7fa0e0}

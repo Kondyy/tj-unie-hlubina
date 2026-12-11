@@ -167,6 +167,7 @@ const UI = {
   plAtt: '',             // hráči: filtr docházky g / y / r ('' = jakákoli)
   chatTeam: '',          // chat: vybraná kategorie
   rxOpen: 0,             // chat: u které zprávy je otevřený výběr reakce (+)
+  rxWho: 0, rxTab: 0,    // chat: u které zprávy je otevřené okno „Kdo reagoval“ a vybraná záložka (0 = vše, 1 / -1 = reakce)
   att: null, attBusy: '', // chat: vybraná příloha před odesláním (ChatFiles) a hláška při úpravě / nahrávání
   chatSub: 'team',       // chat: 'team' (chat kategorie) | 'club' (zprávy od klubu)
   focusChat: false,      // po odeslání vrátit kurzor do pole zprávy
