@@ -1389,12 +1389,12 @@ class Chat {
 
   static RX = [[1, '👍', 'Palec nahoru'], [-1, '👎', 'Palec dolů']];
   /** Spodek zprávy (jako WhatsApp): vlevo dané reakce s počty, vpravo čas a malé „+“, které otevře výběr 👍 / 👎.
-      Klik na reakci s počtem ji přidá / zruší; najetím myší (na telefonu podržením) se ukáže, kdo reagoval. */
+      Klepnutí na reakce s počty otevře okno, kdo a jakou reakcí reagoval (Chat.whoModal); přidat / změnit reakci jde přes „+“. */
   static foot(m, u) {
     const L = DB.reacts[m.id] || [], mine = (L.find(r => r.u == u.id) || {}).k || 0, id = +m.id;
     const chips = Chat.RX.map(([k, ic, lbl]) => { const who = L.filter(r => r.k == k), n = who.length; if (!n) return '';
-      return `<button type="button" class="rxb ${mine == k ? 'on' : ''}" onclick="Chat.react(${id}, ${k})" aria-pressed="${mine == k}"
-        aria-label="${lbl}: ${n}" title="${esc(who.map(r => r.u == u.id ? 'Vy' : r.n).join(', '))}">${ic}<span>${n}</span></button>`; }).join('');
+      return `<button type="button" class="rxb ${mine == k ? 'on' : ''}" onclick="Chat.who(${id})" aria-haspopup="dialog"
+        aria-label="${lbl}: ${n}. Kdo reagoval" title="${esc(who.map(r => r.u == u.id ? 'Vy' : r.n).join(', '))}">${ic}<span>${n}</span></button>`; }).join('');
     const pick = UI.rxOpen == id ? `<div class="rxpk" role="menu">${Chat.RX.map(([k, ic, lbl]) =>
       `<button type="button" role="menuitem" class="${mine == k ? 'on' : ''}" onclick="Chat.react(${id}, ${k})" aria-label="${lbl}" title="${lbl}">${ic}</button>`).join('')}</div>` : '';
     return `<div class="ft"><div class="rx">${chips}</div><span class="tm">${esc(m.t)}</span>
@@ -1402,6 +1402,27 @@ class Chat {
   }
   /** Otevře / zavře výběr reakce u zprávy. */
   static pick(id) { UI.rxOpen = UI.rxOpen == id ? 0 : id; App.render(); }
+  /** Okno „Kdo reagoval“ u zprávy (UI.rxWho = id zprávy). */
+  static who(id) { UI.rxOpen = 0; UI.rxWho = id; UI.rxTab = 0; App.render(); }
+  static whoTab(k) { UI.rxTab = k; App.render(); }
+  static whoClose() { UI.rxWho = 0; App.render(); }
+  /** Seznam lidí, kteří na zprávu reagovali, a jakou reakcí. Nahoře záložky Vše / 👍 / 👎 s počty (jako WhatsApp),
+      vlastní reakce je první a jde ji tady odebrat. Data bere z DB.reacts, takže se obnovuje spolu s chatem. */
+  static whoModal() {
+    const u = UI.user, id = +UI.rxWho, L = DB.reacts[id] || [];
+    if (!L.length) { UI.rxWho = 0; return ''; }                         // poslední reakce zmizela → okno zavřít
+    const ic = k => (Chat.RX.find(x => x[0] == k) || [0, '❔'])[1];
+    const tabs = [[0, 'Vše', L.length], ...Chat.RX.map(([k, i]) => [k, i, L.filter(r => r.k == k).length]).filter(t => t[2])];
+    const tab = tabs.some(t => t[0] == UI.rxTab) ? UI.rxTab : 0;
+    const rows = L.filter(r => !tab || r.k == tab).slice()
+      .sort((a, b) => (b.u == u.id) - (a.u == u.id) || String(a.n).localeCompare(String(b.n), 'cs'));
+    return `<div class="mo" onclick="if(event.target==this)Chat.whoClose()"><div class="card rxw" role="dialog" aria-modal="true" aria-labelledby="rxw-h">
+      <div class="pay"><b id="rxw-h">Kdo reagoval</b><button type="button" class="btn rxw-x" onclick="Chat.whoClose()" aria-label="Zavřít">✕</button></div>
+      <div class="row rxw-t" role="tablist">${tabs.map(([k, l, n]) => `<button type="button" role="tab" class="chip ${tab == k ? 'on' : ''}" aria-selected="${tab == k}" onclick="Chat.whoTab(${k})">${l} <b>${n}</b></button>`).join('')}</div>
+      <ul class="rxw-l">${rows.map(r => r.u == u.id
+        ? `<li><span class="rxw-e">${ic(r.k)}</span><span class="rxw-n"><b>Vy</b><button type="button" class="rxw-del" onclick="Chat.react(${id}, ${r.k})">Klepnutím odeberete</button></span></li>`
+        : `<li><span class="rxw-e">${ic(r.k)}</span><span class="rxw-n">${esc(r.n || 'Neznámý uživatel')}</span></li>`).join('')}</ul></div></div>`;
+  }
 
   // ----- akce -----
   static show(sub, team) { UI.chatSub = sub; if (team) UI.chatTeam = team; App.render(); }
@@ -1476,6 +1497,7 @@ class Chat {
 
 // Klik kamkoli mimo výběr reakce ho zavře
 document.addEventListener('click', e => { if (UI.rxOpen && !e.target.closest('.rxpk,.rxadd')) { UI.rxOpen = 0; App.render(); } });
+document.addEventListener('keydown', e => { if (e.key == 'Escape' && UI.rxWho) Chat.whoClose(); });
 
 
 /* ---------------------------------------------------------------------
