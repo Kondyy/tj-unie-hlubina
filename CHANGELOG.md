@@ -6,6 +6,16 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 11. 12. 2026 (týdny i dozadu)
+
+- Přepínač týdnů **‹ ›** v Přehledu (rodič), Trénincích a Zápasech (trenér) jde teď posunout i **až o 4 týdny dozadu** (Minulý týden, Před 2 týdny …), dopředu dál až o 4 týdny. Hodí se třeba na doplnění docházky nebo kontrolu, co se hrálo.
+- Návrat na aktuální týden zůstává pod tlačítkem **↩ Zpět na tento týden**.
+- Do minulých týdnů se zpětně nedoplňují tréninky z rozvrhu hřišť, ukáže se jen to, co v aplikaci opravdu bylo.
+
+**V Supabase:** nic.
+
+---
+
 ## 11. 12. 2026 (ankety v chatu)
 
 - V chatu kategorie i v chatu trenérů jde vytvořit **anketu**: tlačítko **📊** vedle pole pro zprávu otevře formulář (otázka, 2 až 10 možností, volitelně „Jde vybrat víc možností“). Ostatní dostanou upozornění jako na novou zprávu.
