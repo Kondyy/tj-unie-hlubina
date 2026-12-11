@@ -223,7 +223,7 @@ class Auth {
   /** Vyčistí paměť aplikace a vrátí přihlašovací obrazovku. */
   static reset() {
     Sync.stop();
-    Object.assign(DB, {users:{}, members:[], docs:{}, events:[], results:[], payItems:[], plan:[], messages:[], chats:{}, reacts:{}, notifs:[], links:[], settings:{}, dm:[], dmContacts:[], tcoaches:[], aper:[], calTok:undefined,
+    Object.assign(DB, {users:{}, members:[], docs:{}, events:[], results:[], payItems:[], plan:[], messages:[], chats:{}, reacts:{}, votes:{}, notifs:[], links:[], settings:{}, dm:[], dmContacts:[], tcoaches:[], aper:[], calTok:undefined,
                        att:{}, coachAtt:{}, coachNm:{}, coachEv:{}, pastT:[], nominations:{}, carpool:{}, responses:{}, notes:{}, seen:{},
                        venues:[], eplans:{}, ttpl:[], tpls:[], cpool:{}, cpPeers:{}, subPl:null});
     UI.user = null; UI.asTeam = ''; UI.imp = null; UI.recovery = false; UI.more = false; UI.bell = false; UI.modal = null; UI.profile = false; UI.profMsg = ''; UI.pkSel = {}; UI.player = ''; UI.boot = false; UI.kid = ''; UI.editUser = ''; UI.dmWith = ''; UI.dmSearch = ''; UI.ai = null; UI.calTok = undefined; UI.calMsg = '';
@@ -451,6 +451,13 @@ class Sync {
         DB.reacts = {}; rows.forEach(r => (DB.reacts[r.message_id] = DB.reacts[r.message_id] || []).push({u: r.user_id, n: r.user_name, k: r.kind}));
       } catch (e) { DB.reacts = DB.reacts || {}; }
     },
+    /** Hlasy v anketách chatu: {idZprávy: [{u: idUživatele, n: jméno, o: číslo možnosti od 0}]} (když tabulka ještě není, zůstane prázdné). */
+    votes: async () => {
+      try {
+        const rows = await Sync.fetchAll('chat_poll_votes', q => q.order('message_id').order('created_at').order('opt'));
+        DB.votes = {}; rows.forEach(r => (DB.votes[r.message_id] = DB.votes[r.message_id] || []).push({u: r.user_id, n: r.user_name, o: r.opt}));
+      } catch (e) { DB.votes = DB.votes || {}; }
+    },
     /** Soukromé zprávy a seznam lidí, kterým smí uživatel psát (když tabulka ještě není, zůstane prázdné). */
     dm: async () => {
       try {
@@ -491,7 +498,7 @@ class Sync {
     }
   };
 
-  static chatRow(r) { return {id: r.id, fid: r.sender_id, f: r.sender_name, role: r.sender_role, x: r.body, a: r.att || null, t: Util.stamp(r.created_at), ts: Date.parse(r.created_at)}; }
+  static chatRow(r) { return {id: r.id, fid: r.sender_id, f: r.sender_name, role: r.sender_role, x: r.body, a: r.att || null, p: r.poll || null, t: Util.stamp(r.created_at), ts: Date.parse(r.created_at)}; }
 
   /** Jeden řádek docházky → DB.att (značka trenéra), DB.responses (omluva rodiče), DB.carpool */
   static applyAtt(r, m) {
@@ -504,7 +511,7 @@ class Sync {
   // ---------- Realtime ----------
   /** Která tabulka při změně znovu načte které části paměti. */
   static watch = {
-    teams: ['teams'], settings: ['settings'], chat_reactions: ['reacts'], events: ['events', 'coach'], results: ['results'], plan: ['plan'], nominations: ['noms'], club_messages: ['club'], notifications: ['notifs'],
+    teams: ['teams'], settings: ['settings'], chat_reactions: ['reacts'], chat_poll_votes: ['votes'], events: ['events', 'coach'], results: ['results'], plan: ['plan'], nominations: ['noms'], club_messages: ['club'], notifications: ['notifs'],
     coach_attendance: ['coach'], direct_messages: ['dm'], venues: ['venues'], event_plans: ['eplans'], notes: ['notes'], player_absence: ['pabs'], user_prefs: ['prefs'], absence_periods: ['aper'], players: ['players', 'people'], player_payments: ['players'], parent_players: ['people'], profiles: ['people', 'tcoaches']
   };
 
@@ -512,6 +519,7 @@ class Sync {
     Sync.stop();
     const ch = sb.channel('tj-sokol-' + Sync.me);
     ch.on('postgres_changes', {event: 'INSERT', schema: 'public', table: 'chat_messages'}, p => Sync.onChat(p.new));       // chat: hned
+    ch.on('postgres_changes', {event: 'UPDATE', schema: 'public', table: 'chat_messages'}, p => Sync.onChatUpd(p.new));   // ukončená anketa
     ch.on('postgres_changes', {event: '*', schema: 'public', table: 'attendance'}, p => Sync.onAtt(p));                      // docházka a omluvy: hned
     Object.entries(Sync.watch).forEach(([table, names]) => ch.on('postgres_changes', {event: '*', schema: 'public', table}, () => Sync.queueReload(names)));
     ch.subscribe(status => {
@@ -525,6 +533,11 @@ class Sync {
     if (list.some(m => m.id == r.id)) return;                        // už máme (vlastní zpráva)
     list.push(Sync.chatRow(r));
     App.refresh();
+  }
+
+  static onChatUpd(r) {
+    const m = Model.chat(r.team).find(x => x.id == r.id); if (!m) return;
+    m.p = r.poll || null; App.refresh();
   }
 
   static onAtt(p) {

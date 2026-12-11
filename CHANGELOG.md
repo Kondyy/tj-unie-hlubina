@@ -6,6 +6,17 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 11. 12. 2026 (ankety v chatu)
+
+- V chatu kategorie i v chatu trenérů jde vytvořit **anketu**: tlačítko **📊** vedle pole pro zprávu otevře formulář (otázka, 2 až 10 možností, volitelně „Jde vybrat víc možností“). Ostatní dostanou upozornění jako na novou zprávu.
+- V anketě se hlasuje klepnutím na možnost, dalším klepnutím na tutéž možnost se hlas zruší (u jedné odpovědi klepnutí na jinou možnost hlas přesune). U každé možnosti je počet hlasů a pruh, klepnutím na počet se ukáže, **kdo hlasoval**.
+- Anketu může **ukončit** její autor, trenér kategorie a správce. Po ukončení už hlasovat nejde, výsledky zůstanou vidět.
+- Šéftrenér mládeže může v chatu anketu vytvořit a hlasovat (stejně jako psát zprávy), cizí ankety neukončuje.
+
+**V Supabase:** spusťte celý `schema.sql` (nový sloupec `chat_messages.poll`, tabulka `chat_poll_votes`, funkce `chat_poll_vote` a `chat_poll_close`).
+
+---
+
 ## 16. 11. 2026 (bezpečnost: přílohy v chatu)
 
 - **Opraveno:** přes upravenou přílohu zprávy (rozměry fotky, velikost souboru) šlo do chatu vložit kód, který by se spustil ostatním, kteří chat otevřou. Aplikace teď rozměry a velikost bere jen jako čísla a databáze přílohu s neplatnými údaji (jiné klíče, ne-čísla, nepovolený typ souboru) odmítne.
