@@ -78,9 +78,10 @@ class Calendar {
       ${Weather.line(e)}
       ${e.x ? '' : Calendar.nomState(e)}
       ${e.x || Calendar.notNominated(e) ? '' : `<div class="row" style="margin-top:10px">
-          <button class="btn ${r && r.s == 'y' ? 'ok' : ''}" onclick="Calendar.attend('${Util.q(k)}')">✔ Zúčastní se</button>
-          <button class="btn ${r && r.s == 'n' ? 'no' : ''}" onclick="Calendar.openExcuse('${Util.q(k)}')">✖ Omluvit se</button></div>
-        ${r && r.s == 'n' ? `<div class="mut">Omluven: ${r.r}${r.x ? ' – ' + esc(r.x) : ''}</div>` : ''}
+          <button class="btn ${r && r.s == 'y' ? 'ok' : ''}" ${Calendar.closed(e) ? 'disabled' : ''} onclick="Calendar.attend('${Util.q(k)}')">✔ Zúčastní se</button>
+          <button class="btn ${r && r.s == 'n' ? 'no' : ''}" ${Calendar.closed(e) ? 'disabled' : ''} onclick="Calendar.openExcuse('${Util.q(k)}')">✖ Omluvit se</button></div>
+        ${Calendar.deadlineNote(e)}
+        ${r && r.s == 'n' ? `<div class="mut">Omluven: ${esc(r.r)}${r.x ? ' – ' + esc(r.x) : ''}</div>` : ''}
         ${e.k == 'z' ? Calendar.carpoolSelect(k) : ''}`}
       ${e.x ? '' : Bring.parent(e) + Carpool.list(e) + (e.tour ? Tour.summary(e) : '')}
       ${e.x || e.k != 'z' ? '' : `<div class="row" style="margin-top:8px"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(Venues.target(e.pl))}">🧭 Navigovat</a></div>`}
@@ -105,6 +106,23 @@ class Calendar {
     return `<div class="mo" onclick="if(event.target==this)Calendar.closeResult()"><div class="card rvm">${Events.resultView(e, false)}
       <button class="btn" style="width:100%;margin-top:10px" onclick="Calendar.closeResult()">Zavřít</button></div></div>`;
   }
+
+  /** Uzávěrka odpovědí rodičů u tréninku: 30 minut před začátkem (stejné pravidlo hlídá i databáze). Zápasy ji nemají. */
+  static deadline(e) {
+    if (!e || e.k != 't') return 0;
+    const x = Util.dayDate(e.d), m = /^\s*([01]?\d|2[0-3])[:.]([0-5]\d)/.exec(e.t || '');
+    if (m) x.setHours(+m[1], +m[2] - 30, 0, 0); else x.setHours(24, 0, 0, 0);   // bez času: do konce dne
+    return x.getTime();
+  }
+  static closed(e) { const d = Calendar.deadline(e); return !!d && Date.now() >= d; }
+  /** Řádek pod tlačítky: do kdy lze odpovědět / že už je uzavřeno. */
+  static deadlineNote(e) {
+    const d = Calendar.deadline(e); if (!d) return '';
+    const t = new Date(d), hm = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`;
+    return Date.now() >= d ? '<div class="mut" style="margin-top:6px">🔒 Potvrzení a omluvy jsou uzavřené (30 min před začátkem). Při změně napište trenérovi.</div>'
+      : `<div class="mut" style="margin-top:6px">⏰ Potvrdit nebo omluvit lze do ${hm}.</div>`;
+  }
+  static lockedMsg() { Sync.toast('Potvrzení účasti a omluvy se uzavírají 30 minut před začátkem tréninku. Napište prosím trenérovi.'); }
 
   /** Zápas s uzavřenou nominací, na kterou dítě nebylo nominováno. */
   static notNominated(e) { return e.k == 'z' && !!e.nc && !(DB.nominations[e.id] || []).includes(UI.kid); }
@@ -142,7 +160,8 @@ class Calendar {
   // ----- akce -----
   static attend(k) {
     const [kid, id] = k.split('|');
-    DB.responses[k] = {s:'y'}; App.render();
+    if (Calendar.closed(Model.event(id))) return Calendar.lockedMsg();
+    DB.responses[k] = {s:'y', t: new Date().toISOString()}; App.render();
     Sync.saveAttendance(kid, id, {response:'y', reason:null, note:null});
   }
   static setCarpool(k, v) {
@@ -152,7 +171,7 @@ class Calendar {
     App.render();
     Sync.saveAttendance(kid, id, {carpool: v || null});
   }
-  static openExcuse(k)    { UI.modal = k; UI.reason = ''; App.render(); }
+  static openExcuse(k)    { if (Calendar.closed(Model.event(k.split('|')[1]))) return Calendar.lockedMsg(); UI.modal = k; UI.reason = ''; App.render(); }
   static pickReason(r)    { UI.reason = r; App.render(); }
   static closeModal()     { UI.modal = null; App.render(); }
 
@@ -169,7 +188,8 @@ class Calendar {
   static submitExcuse() {
     if (!UI.reason) return alert('Vyberte důvod');
     const k = UI.modal, [kid, id] = k.split('|'), e = Model.event(id), reason = UI.reason, note = $('#excuse-note').value;
-    DB.responses[k] = {s:'n', r:reason, x:note};
+    if (Calendar.closed(e)) { UI.modal = null; App.render(); return Calendar.lockedMsg(); }
+    DB.responses[k] = {s:'n', r:reason, x:note, t: new Date().toISOString()};
     Sync.saveAttendance(kid, id, {response:'n', reason, note: note || null});                 // uloží se a ostatním přijde Realtime
     Notifs.send('C', `🩹 Omluva: ${kid} – ${reason} (${Util.date(e.d)})`, {team: Model.team(kid), tab:'att'});   // notifikace trenérům kategorie
     UI.modal = null;
@@ -674,8 +694,9 @@ class Events {
   static answer(name, eventId) {
     const r = DB.responses[name + '|' + eventId];
     if (!r) return ['wa', '⏳ Zatím nepotvrdil'];
-    if (r.s == 'y') return ['ok', '✔ Potvrdil účast'];
-    return ['no', '✖ Omluven' + (r.r ? ' – ' + esc(r.r) : '') + (r.x ? ' (' + esc(r.x) + ')' : '')];
+    const when = r.t ? ` · ${Util.stamp(r.t)}` : '';                  // kdy rodič odpověděl
+    if (r.s == 'y') return ['ok', '✔ Potvrdil účast' + when];
+    return ['no', '✖ Omluven' + (r.r ? ' – ' + esc(r.r) : '') + (r.x ? ' (' + esc(r.x) + ')' : '') + when];
   }
   /** „5 z 8 potvrdilo“ pro nominované hráče. */
   static confirmSummary(e) {

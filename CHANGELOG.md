@@ -6,6 +6,16 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 15. 12. 2026 (uzávěrka omluv a čas omluvy)
+
+- Rodič může u **tréninku** potvrdit účast nebo dítě omluvit **nejpozději 30 minut před začátkem**. Pod tlačítky je napsáno „Potvrdit nebo omluvit lze do 16:30“, po uzávěrce se tlačítka zamknou a objeví se „🔒 Potvrzení a omluvy jsou uzavřené“. Hlídá to i databáze, takže to nejde obejít. Trenér může docházku měnit dál.
+- Trenér u každé odpovědi rodiče vidí, **kdy přišla** (např. „✖ Omluven – Nemoc · po 15.12. 14:32“).
+- Zápasy uzávěrku nemají (tam platí nominace a sraz).
+
+**V Supabase:** spustit `schema.sql` (nový sloupec `attendance.responded_at`, funkce `response_deadline`, upravený trigger `attendance_guard`).
+
+---
+
 ## 11. 12. 2026 (týdny i dozadu)
 
 - Přepínač týdnů **‹ ›** v Přehledu (rodič), Trénincích a Zápasech (trenér) jde teď posunout i **až o 4 týdny dozadu** (Minulý týden, Před 2 týdny …), dopředu dál až o 4 týdny. Hodí se třeba na doplnění docházky nebo kontrolu, co se hrálo.

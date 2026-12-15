@@ -505,7 +505,7 @@ class Sync {
   static applyAtt(r, m) {
     const ke = r.event_id + '|' + m.n, kr = m.n + '|' + r.event_id;
     if (r.state) DB.att[ke] = r.state; else delete DB.att[ke];
-    if (r.response) DB.responses[kr] = {s: r.response, r: r.reason || '', x: r.note || ''}; else delete DB.responses[kr];
+    if (r.response) DB.responses[kr] = {s: r.response, r: r.reason || '', x: r.note || '', t: r.responded_at || ''}; else delete DB.responses[kr];
     if (r.carpool) DB.carpool[kr] = r.carpool; else delete DB.carpool[kr];
   }
 
@@ -546,7 +546,7 @@ class Sync {
     const r = p.new, m = Model.byId(r.player_id);
     if (!m) return Sync.queueReload(['players', 'attendance']);
     if (DB.cpool[r.event_id] !== undefined && (r.carpool || '') != (DB.carpool[m.n + '|' + r.event_id] || '')) delete DB.cpool[r.event_id];   // změna spolujízdy → seznam znovu načíst
-    const ke = r.event_id + '|' + m.n, kr = m.n + '|' + r.event_id, was = JSON.stringify([DB.att[ke], DB.responses[kr], DB.carpool[kr]]);
+    const ke = r.event_id + '|' + m.n, kr = m.n + '|' + r.event_id, was = JSON.stringify([DB.att[ke], DB.responses[kr], DB.carpool[kr]]);   // (čas odpovědi je součástí DB.responses)
     Sync.applyAtt(r, m);
     if (JSON.stringify([DB.att[ke], DB.responses[kr], DB.carpool[kr]]) != was) App.refresh();   // vlastní změna, která se jen vrátila ze serveru, stránku znovu nepřekresluje
   }
