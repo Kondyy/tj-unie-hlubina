@@ -907,18 +907,46 @@ drop trigger if exists club_before_insert on public.club_messages;
 create trigger club_before_insert before insert on public.club_messages
   for each row execute function public.club_before_insert();
 
+-- Kdy rodič naposledy odpověděl (potvrdil účast / omluvil). Mění se jen změnou odpovědi, ne značkou trenéra.
+alter table public.attendance add column if not exists responded_at timestamptz;
+
+-- Uzávěrka odpovědí rodičů u tréninku: 30 minut před začátkem (čas akce je místní čas Europe/Prague).
+-- Trénink bez platného času se uzavře na konci svého dne.
+create or replace function public.response_deadline(d date, t text) returns timestamptz
+language sql stable set search_path = public as
+$$ select case when t ~ '^\s*([01]?\d|2[0-3])[:.][0-5]\d'
+              then ((d + to_timestamp(substring(t from '^\s*(\d{1,2}[:.]\d{2})'), 'HH24:MI')::time) at time zone 'Europe/Prague') - interval '30 minutes'
+              else ((d + 1)::timestamp at time zone 'Europe/Prague') end $$;
+
 -- Docházka: rodič smí měnit jen svou odpověď (response/reason/note/carpool), značku trenéra (state) nastaví jen trenér.
 -- Výjimka: omluví-li rodič dítě z TRÉNINKU, zapíše se hráči automaticky „Omluven“ (důvod zůstane v reason/note);
 -- vrátí-li odpověď na „přijde“, automatická omluva se zruší.
+-- Odpověď u tréninku může rodič dát nebo změnit nejpozději 30 minut před začátkem (trenér může docházku měnit dál).
 create or replace function public.attendance_guard() returns trigger
 language plpgsql security definer set search_path = public as
-$$ begin
+$$ declare ev public.events; auto boolean := coalesce(current_setting('app.skip_guard', true), '') = '1'; begin
   new.updated_at := now();
+  if (tg_op = 'INSERT' and new.response is not null) or (tg_op = 'UPDATE' and new.response is distinct from old.response) then
+    if new.absence_id is not null then                               -- automaticky z omluvy na delší dobu: čas podání té omluvy
+      select coalesce(ap.created_at, now()) into new.responded_at from public.absence_periods ap where ap.id = new.absence_id;
+      new.responded_at := coalesce(new.responded_at, now());
+    elsif not auto then
+      new.responded_at := now();
+    end if;
+  elsif tg_op = 'UPDATE' then
+    new.responded_at := old.responded_at;                            -- čas odpovědi nejde přepsat ručně
+  end if;
   if tg_op = 'UPDATE' and new.response is distinct from old.response then new.absence_id := null; end if;   -- ruční změna odpovědi = už to není automatická omluva
-  if public.app_role() = 'p' and coalesce(current_setting('app.skip_guard', true), '') <> '1' then
+  if public.app_role() = 'p' and not auto then
     if tg_op = 'INSERT' then new.state := null; else new.state := old.state; end if;
-    if (tg_op = 'INSERT' or new.response is distinct from old.response)
-       and exists (select 1 from public.events e where e.id = new.event_id and e.kind = 't') then
+    select * into ev from public.events e where e.id = new.event_id;
+    if ev.kind = 't' and now() >= public.response_deadline(ev.event_date, ev.time)
+       and ((tg_op = 'INSERT' and (new.response is not null or new.reason is not null or new.note is not null))
+         or (tg_op = 'UPDATE' and (new.response, new.reason, new.note) is distinct from (old.response, old.reason, old.note))) then
+      raise exception 'Potvrzení účasti a omluvy se uzavírají 30 minut před začátkem tréninku. Napište prosím trenérovi.'
+        using errcode = 'P0001';
+    end if;
+    if (tg_op = 'INSERT' or new.response is distinct from old.response) and ev.kind = 't' then
       if new.response = 'n' then new.state := 'O';
       elsif new.response = 'y' and tg_op = 'UPDATE' and old.response = 'n' and old.state = 'O' then new.state := null;
       end if;
@@ -1229,6 +1257,7 @@ $$ begin
     select e.id, new.player_id, case when e.kind = 't' then 'O' end, 'n', new.reason, public.aper_note(new.date_to, new.note), new.id
       from public.events e join public.players pl on pl.id = new.player_id and pl.team = e.team
      where not e.cancelled and e.event_date between greatest(new.date_from, current_date) and new.date_to
+       and not (e.kind = 't' and public.app_role() = 'p' and now() >= public.response_deadline(e.event_date, e.time))   -- po uzávěrce rodič trénink neomluví
     on conflict (event_id, player_id) do update
       set response = 'n', reason = excluded.reason, note = excluded.note, absence_id = excluded.absence_id,
           state = coalesce(public.attendance.state, excluded.state)

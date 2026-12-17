@@ -270,10 +270,10 @@ class Dnes {
   static parent(team) {
     if (UI.wk) return '';                                             // jiný než aktuální týden: bez karty „nejbližší akce“
     const e = Dnes.next(Model.eventsOf(team)); if (!e) return '';
-    const k = UI.kid + '|' + e.id, r = DB.responses[k], can = !Calendar.notNominated(e);
-    const btns = (can ? `<button class="btn ${r && r.s == 'y' ? 'ok' : ''}" onclick="Calendar.attend('${Util.q(k)}')">✔ Přijdu</button>
-        <button class="btn ${r && r.s == 'n' ? 'no' : ''}" onclick="Calendar.openExcuse('${Util.q(k)}')">✖ Omluvit</button>` : '') + (e.k == 'z' ? Dnes.nav(e) : '');
-    return `${Dnes.card(e, UI.kid)}${btns ? `<div class="qa">${btns}</div>` : ''}`;
+    const k = UI.kid + '|' + e.id, r = DB.responses[k], can = !Calendar.notNominated(e), dis = Calendar.closed(e) ? 'disabled' : '';
+    const btns = (can ? `<button class="btn ${r && r.s == 'y' ? 'ok' : ''}" ${dis} onclick="Calendar.attend('${Util.q(k)}')">✔ Přijdu</button>
+        <button class="btn ${r && r.s == 'n' ? 'no' : ''}" ${dis} onclick="Calendar.openExcuse('${Util.q(k)}')">✖ Omluvit</button>` : '') + (e.k == 'z' ? Dnes.nav(e) : '');
+    return `${Dnes.card(e, UI.kid)}${btns ? `<div class="qa">${btns}</div>` : ''}${can ? Calendar.deadlineNote(e) : ''}`;
   }
   /** Trenér (záložka Tréninky): nejbližší akce kategorie + otevřít docházku / zápas. */
   static coach(team) {
