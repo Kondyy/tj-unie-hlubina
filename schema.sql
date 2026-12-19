@@ -1899,6 +1899,116 @@ create trigger results_head_notify after insert on public.results
 
 
 -- ---------------------------------------------------------------------
+-- ZDRAVOTNÍ PROHLÁŠENÍ RODIČE (čestné prohlášení o zdravotní způsobilosti dítěte, podepsané online)
+--  * health_decl_text – znění prohlášení po verzích (nová verze = nový řádek; podepsané prohlášení si drží svou verzi)
+--  * health_declarations – podpisy: kdo, za koho, kdy, verze textu, podpis (obrázek), IP a prohlížeč, platnost 1 rok
+--  Zápis jen přes funkce sign_health_declaration / revoke_health_declaration. Vidí rodiče dítěte, trenéři kategorie, vedení, šéftrenér.
+--  Ukládá se jen prohlášení a volitelně alergie a léky – žádné diagnózy.
+-- ---------------------------------------------------------------------
+create table if not exists public.health_decl_text (
+  version    text primary key,
+  title      text not null,
+  body       text not null,                       -- odstavce oddělené prázdným řádkem
+  created_at timestamptz not null default now()
+);
+alter table public.health_decl_text enable row level security;
+drop policy if exists hdt_select on public.health_decl_text;
+create policy hdt_select on public.health_decl_text for select to authenticated using (true);
+drop policy if exists hdt_write on public.health_decl_text;
+create policy hdt_write on public.health_decl_text for insert to authenticated with check ((select public.is_mgmt()));
+
+insert into public.health_decl_text (version, title, body) values ('2026-12',
+'Čestné prohlášení zákonného zástupce o zdravotní způsobilosti dítěte',
+$txt$1. Prohlašuji, že jsem zákonným zástupcem uvedeného dítěte (nebo osobou oprávněnou za něj v této věci jednat).
+
+2. Prohlašuji, že podle mých nejlepších znalostí je dítě zdravotně způsobilé k účasti na trénincích, zápasech a turnajích klubu TJ Unie Hlubina a k fyzické zátěži, která je s nimi obvykle spojena, a že mu lékař sportovní činnost nezakázal ani neomezil.
+
+3. Prohlašuji, že jsem klubu sdělil(a) všechny skutečnosti o zdravotním stavu dítěte, které mohou být pro sportovní činnost podstatné – zejména alergie, astma, srdeční nebo oběhové potíže, epilepsii, cukrovku a pravidelně užívané léky. Uvádím je v polích „Alergie“ a „Pravidelně užívané léky“ níže, případně jsem je sdělil(a) přímo trenérovi.
+
+4. Zavazuji se bez zbytečného odkladu oznámit trenérovi kategorie (v aplikaci nebo osobně) každou změnu zdravotního stavu dítěte, která může mít vliv na sportovní činnost, zejména nemoc, úraz, nově zjištěnou zdravotní potíž nebo zákaz či omezení sportu lékařem. Nemocné dítě (např. s horečkou) na trénink ani zápas neposílám.
+
+5. Beru na vědomí, že fotbal je kontaktní sport a že i při dodržení pravidel a řádném dohledu může dojít ke zranění. Trenéři nemají zdravotnické vzdělání, zdravotní stav dítěte posoudit nemohou a při vedení tréninků a zápasů vycházejí z údajů uvedených v tomto prohlášení.
+
+6. Beru na vědomí, že pokud zdravotní potíž dítěte zamlčím nebo uvedu nepravdivé či neúplné údaje, jde újma, která v důsledku toho vznikne, k mé tíži a odpovědnost klubu a trenérů se v tomto rozsahu snižuje nebo zaniká (§ 2918 občanského zákoníku). Toto prohlášení nevylučuje odpovědnost klubu za újmu, kterou by sám způsobil porušením svých povinností.
+
+7. Souhlasím, aby trenér nebo jiná osoba pověřená klubem v případě potřeby poskytla dítěti první pomoc, přivolala zdravotnickou záchrannou službu (155 / 112) a předala záchranářům údaje uvedené v tomto prohlášení. Klub mě o každé takové události bez odkladu informuje.
+
+8. Výslovně souhlasím se zpracováním údajů o zdravotním stavu dítěte uvedených v tomto prohlášení (alergie, pravidelně užívané léky) klubem TJ Unie Hlubina jako správcem osobních údajů, a to za účelem zajištění bezpečnosti dítěte při sportovní činnosti (čl. 9 odst. 2 písm. a) nařízení GDPR). Údaje vidí jen trenéři kategorie dítěte a vedení klubu a nepředávají se dalším osobám, s výjimkou zdravotníků v případě nouze. Prohlášení se uchovává po dobu členství dítěte v klubu a poté nejdéle 3 roky kvůli případnému uplatnění nebo obhajobě právních nároků. Souhlas mohu kdykoli odvolat v aplikaci nebo u vedení klubu; odvolání se nedotýká zpracování, které proběhlo před ním.
+
+9. Prohlášení platí 12 měsíců ode dne podpisu; poté ho podepíšu znovu. Podepisuji ho elektronicky v aplikaci klubu po přihlášení do svého účtu: zaškrtnutím souhlasu, vyplněním svého celého jména a podpisem prstem nebo myší. Spolu s prohlášením se uloží datum a čas podpisu, můj účet, verze tohoto textu, IP adresa a údaje o zařízení.$txt$)
+on conflict (version) do nothing;
+
+create table if not exists public.health_declarations (
+  id          bigint generated always as identity primary key,
+  player_id   uuid not null references public.players(id) on delete cascade,
+  parent_id   uuid references public.profiles(id) on delete set null,   -- účet, ze kterého se podepsalo
+  signer_name text not null,                                            -- celé jméno napsané rodičem
+  version     text not null references public.health_decl_text(version),
+  allergies   text not null default '',
+  medication  text not null default '',
+  signature   text not null,                                            -- podpis prstem/myší (PNG jako data URL)
+  signed_at   timestamptz not null default now(),
+  valid_until date not null,
+  ip          text not null default '',
+  user_agent  text not null default '',
+  revoked_at  timestamptz                                               -- rodič odvolal souhlas → prohlášení neplatí
+);
+create index if not exists health_decl_player_idx on public.health_declarations(player_id, signed_at desc);
+create index if not exists health_decl_parent_idx on public.health_declarations(parent_id);
+alter table public.health_declarations enable row level security;
+drop policy if exists hdecl_select on public.health_declarations;
+create policy hdecl_select on public.health_declarations for select to authenticated using (public.can_see_player(player_id));
+-- zápis jen přes funkce níže (žádné pravidlo pro insert/update/delete)
+
+-- Rodič podepíše prohlášení za své dítě. Alergie se zapíšou i k hráči, léky se připíšou ke zdravotním omezením.
+create or replace function public.sign_health_declaration(pid uuid, p_version text, p_name text, p_allergies text, p_medication text, p_signature text)
+returns bigint
+language plpgsql security definer set search_path = public as
+$$ declare h json; nm text := left(btrim(coalesce(p_name, '')), 120); al text := left(btrim(coalesce(p_allergies, '')), 500);
+           md text := left(btrim(coalesce(p_medication, '')), 500); pl public.players; nid bigint; ipx text := ''; ua text := ''; begin
+  if not exists (select 1 from public.parent_players where parent_id = auth.uid() and player_id = pid) then
+    raise exception 'Prohlášení smí podepsat jen rodič dítěte.';
+  end if;
+  if not exists (select 1 from public.health_decl_text where version = p_version) then raise exception 'Neznámá verze prohlášení.'; end if;
+  if char_length(nm) < 5 or nm !~ '\S+\s+\S+' then raise exception 'Napište své celé jméno (jméno a příjmení).'; end if;
+  if p_signature is null or char_length(p_signature) > 400000 or p_signature !~ '^data:image/png;base64,[A-Za-z0-9+/=]+$' then
+    raise exception 'Chybí podpis.';
+  end if;
+  begin                                                                  -- IP a prohlížeč z hlaviček požadavku (Supabase API), když jsou k dispozici
+    h := nullif(current_setting('request.headers', true), '')::json;
+    ipx := left(btrim(split_part(coalesce(h ->> 'x-forwarded-for', h ->> 'x-real-ip', ''), ',', 1)), 60);
+    ua := left(coalesce(h ->> 'user-agent', ''), 300);
+  exception when others then ipx := ''; ua := '';
+  end;
+  insert into public.health_declarations (player_id, parent_id, signer_name, version, allergies, medication, signature, valid_until, ip, user_agent)
+  values (pid, auth.uid(), nm, p_version, al, md, p_signature, (current_date + interval '1 year')::date, ipx, ua)
+  returning id into nid;
+  update public.players set allergies = al,
+         limitations = case when md = '' or position(lower(md) in lower(limitations)) > 0 then limitations
+                            else left(btrim(limitations || case when btrim(limitations) = '' then '' else '; ' end || 'Léky: ' || md), 500) end
+   where id = pid returning * into pl;
+  insert into public.notifications (aud, team, kid, text, tab, by_user)
+  values ('C', pl.team, pl.short_name, '🩺 Rodič podepsal zdravotní prohlášení: ' || pl.full_name, 'ros', auth.uid());
+  return nid;
+end $$;
+
+-- Rodič odvolá souhlas (prohlášení přestane platit; záznam zůstane jako doklad, že platilo do odvolání)
+create or replace function public.revoke_health_declaration(p_id bigint) returns void
+language plpgsql security definer set search_path = public as
+$$ declare d public.health_declarations; pl public.players; begin
+  select * into d from public.health_declarations where id = p_id;
+  if not found or not exists (select 1 from public.parent_players where parent_id = auth.uid() and player_id = d.player_id) then
+    raise exception 'Prohlášení smí odvolat jen rodič dítěte.';
+  end if;
+  if d.revoked_at is not null then return; end if;
+  update public.health_declarations set revoked_at = now() where id = p_id;
+  select * into pl from public.players where id = d.player_id;
+  insert into public.notifications (aud, team, kid, text, tab, by_user)
+  values ('C', pl.team, pl.short_name, '⚠ Rodič odvolal zdravotní prohlášení: ' || pl.full_name, 'ros', auth.uid());
+end $$;
+
+
+-- ---------------------------------------------------------------------
 -- 5. OPRÁVNĚNÍ ROLÍ (RLS je filtruje; anon nemá k datům přístup)
 -- ---------------------------------------------------------------------
 grant usage on schema public to anon, authenticated;
@@ -1933,7 +2043,7 @@ alter default privileges in schema public revoke truncate, references, trigger o
 do $$ declare t text; begin
   foreach t in array array['chat_messages','attendance','notifications','events','club_messages','plan',
                            'nominations','player_payments','players','parent_players','profiles','results','teams','settings','direct_messages','coach_attendance','player_absence','absence_periods',
-                           'event_comments','venues','event_plans','notes','chat_reactions','chat_poll_votes']
+                           'event_comments','venues','event_plans','notes','chat_reactions','chat_poll_votes','health_declarations']
   loop
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);

@@ -210,7 +210,8 @@ class Payments {
       <div class="card"><div class="pay"><b>🩺 Zdravotní prohlídka</b><span class="pill ${L[1]}">${L[0]}</span></div>
         <div class="mut">${UI.kid}${st == 'ok' ? ' · platí do 12. 3. 2027' : st == 'exp' ? ' · platnost vypršela, nahrajte novou' : ''}</div>
         <input type="file" onchange="Payments.uploadDoc()">
-        <div class="mut" style="margin-top:6px">Po nahrání se stav změní na „Čeká na schválení“. Schvaluje trenér.</div></div></div>
+        <div class="mut" style="margin-top:6px">Po nahrání se stav změní na „Čeká na schválení“. Schvaluje trenér.</div></div>
+      ${Health.card(m)}</div>
       <div><h2>Platby ${d ? `<span class="pill no">dluh ${d} Kč</span>` : '<span class="pill ok">vše zaplaceno</span>'}</h2>
       ${DB.payItems.map((x, i) => `<div class="card"><div class="pay"><div><b>${x.n}</b><div class="mut">${x.a} Kč</div></div>
         ${m.p[i] ? '<span class="pill ok">✔ Zaplaceno</span>' : `<button class="btn no" onclick="Payments.showQr(${i})">Platební údaje</button>`}</div>
@@ -1075,7 +1076,7 @@ class Roster {
       if (m && m.t == team) return Roster.detail(Model.fillProfile(m));
       UI.player = '';
     }
-    const withHealth = all.filter(m => m.al || m.lim).length;
+    const withHealth = all.filter(m => m.al || m.lim).length, hdOk = Health.count(all);
     const avg = all.length ? Math.round(all.reduce((s, m) => s + Model.attPct(m), 0) / all.length) : 0;
     const years = [...new Set(all.map(m => m.by).filter(Boolean))].sort((a, b) => a - b);
     if (UI.plYear && !years.includes(+UI.plYear)) UI.plYear = '';
@@ -1084,7 +1085,7 @@ class Roster {
     const G = CONFIG.attGood, M = CONFIG.attMid;
     return `<div class="col wide">
       <div class="card"><div class="pay"><b>👥 Hráči ${team}</b><span class="pill z">${all.length} hráčů</span></div>
-        <div class="mut">Průměrná docházka ${avg} % · zdravotní poznámka u ${withHealth} hráčů</div>
+        <div class="mut">Průměrná docházka ${avg} % · zdravotní poznámka u ${withHealth} hráčů${hdOk >= 0 ? ` · zdravotní prohlášení ${hdOk} z ${all.length}` : ''}</div>
         <div class="plf">
           <div class="row"><span class="mut">Řadit:</span>${sortChip('az', 'Abeceda')}${sortChip('att', 'Docházka')}${sortChip('by', 'Ročník')}${sortChip('no', 'Číslo dresu')}</div>
           <div class="row">
@@ -1093,7 +1094,7 @@ class Roster {
               .map(([v, l]) => `<option value="${v}" ${UI.plAtt == v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           ${L.length < all.length ? `<div class="mut">Zobrazeno ${L.length} z ${all.length} hráčů · <a href="#" onclick="Roster.resetFilter();return false">zrušit filtr</a></div>` : ''}</div></div>
       <div class="plist">${L.map(m => `<div class="card pcard" onclick="Roster.open('${m.id}')">${Util.avatar(m, 44)}
-        <div class="pi"><b>${esc(m.full)}</b><div class="mut">#${m.no === '' ? '–' : m.no} · ${m.by ? 'ročník ' + m.by : 'ročník neuvedený'}${Util.facr(m) ? ' · ' + Util.facr(m) : ''}${m.al || m.lim ? ' · <span title="Zdravotní poznámka">🩹</span>' : ''}</div></div>
+        <div class="pi"><b>${esc(m.full)}</b><div class="mut">#${m.no === '' ? '–' : m.no} · ${m.by ? 'ročník ' + m.by : 'ročník neuvedený'}${Util.facr(m) ? ' · ' + Util.facr(m) : ''}${m.al || m.lim ? ' · <span title="Zdravotní poznámka">🩹</span>' : ''}${Health.on() && !Health.valid(m) ? ' · <span class="cr">bez zdrav. prohlášení</span>' : ''}</div></div>
         <div class="pr"><b class="${Util.attCls(Model.attPct(m))}">${Model.attPct(m)} %</b><span class="mut" style="font-size:12px">${Model.attCount(m).join('/')}</span></div></div>`).join('')
         || '<div class="card mut">Žádný hráč neodpovídá filtru.</div>'}</div>
       <div class="col">${UI.addPlayer ? Roster.addForm() : `<button class="btn ok" style="width:100%" onclick="Roster.toggleAdd(true)">+ Přidat hráče</button>`}</div></div>`;
@@ -1184,6 +1185,8 @@ class Roster {
           <div class="row" style="margin-top:6px"><a class="btn" id="tl${j}" href="tel:${esc(Util.phone(q.ph))}">📞 Zavolat</a>
             <a class="btn" id="sm${j}" href="sms:${esc(Util.phone(q.ph))}">💬 SMS</a><a class="btn" id="ml${j}" href="mailto:${esc(q.em)}">✉ E-mail</a></div>${UI.user.r == 'c' ? Roster.account(id, j, q) : ''}</div>`).join('')}
         <button class="chip" style="margin-top:10px" onclick="Roster.addParent('${id}')">+ Další rodič</button></div>
+
+      ${Health.coachCard(m)}
 
       <!-- d) ZDRAVÍ A POZNÁMKY -->
       <div class="card"><div class="pay"><b>🩺 Zdraví a poznámky</b><span class="pill ${doc[1]}">Prohlídka: ${doc[0]}</span></div>
@@ -2524,10 +2527,10 @@ class Admin {
     Admin.msg('Připravuji zálohu…', true);
     try {
       const tables = {Hráči: 'players', Účty: 'profiles', 'Vazby rodič-dítě': 'parent_players', Příspěvky: 'pay_items', Platby: 'player_payments', Události: 'events', Výsledky: 'results', Docházka: 'attendance', Rozvrh: 'plan', Kategorie: 'teams', Nominace: 'nominations', Poznámky: 'notes', 'Poznámky trenérů': 'player_coach', 'Docházka trenérů': 'coach_attendance', 'Omluvy na delší dobu': 'absence_periods', 'Stálá absence': 'player_absence', 'Zprávy klubu': 'club_messages', Chat: 'chat_messages', Nastavení: 'settings',
-                      Místa: 'venues', 'Diskuse u akcí': 'event_comments', 'Plány tréninků': 'event_plans', 'Šablony tréninků': 'training_templates'};
+                      Místa: 'venues', 'Diskuse u akcí': 'event_comments', 'Plány tréninků': 'event_plans', 'Šablony tréninků': 'training_templates', 'Zdravotní prohlášení': 'health_declarations'};
       const data = {};
       for (const [name, t] of Object.entries(tables)) {
-        try { data[name] = (await Sync.fetchAll(t, q => q)).map(r => { const o = {...r}; delete o.photo; for (const k in o) if (o[k] && typeof o[k] == 'object') o[k] = JSON.stringify(o[k]); return o; }); } catch (e) { data[name] = []; }
+        try { data[name] = (await Sync.fetchAll(t, q => q)).map(r => { const o = {...r}; delete o.photo; delete o.signature; for (const k in o) if (o[k] && typeof o[k] == 'object') o[k] = JSON.stringify(o[k]); return o; }); } catch (e) { data[name] = []; }
       }
       const stamp = Util.iso(new Date());
       if (window.XLSX) {
@@ -2579,6 +2582,7 @@ class KidProfile {
       <div class="card"><b>🧾 Základní údaje</b>
         ${row('Jméno', esc(m.full || m.n))}${row('Kategorie', esc(m.t))}${row('Číslo dresu', m.no === '' ? '—' : esc(m.no))}${row('Ročník narození', m.by === '' ? '—' : esc(m.by))}${Util.facr(m) ? row('FAČR ID', Util.facr(m).replace(/^FAČR /, '')) : ''}
         <div class="pl"><span class="mut">Zdravotní prohlídka</span><span class="pill ${doc[1]}">${doc[0]}</span></div></div>
+      ${Health.card(m)}
       ${KidEdit.card(m)}
       ${Absence.card(m.n)}
       ${KidProfile.attCard(m)}

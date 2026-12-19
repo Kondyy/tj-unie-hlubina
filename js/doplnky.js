@@ -672,3 +672,187 @@ class Week {
     UI.wkBusy = false; App.render();
   }
 }
+
+
+/* ---------------------------------------------------------------------
+   Health – zdravotní prohlášení rodiče (čestné prohlášení o zdravotní způsobilosti dítěte), podepsané online.
+   Rodič: přečte text, zaškrtne souhlasy, napíše celé jméno a podepíše se prstem / myší. Platí 1 rok.
+   Trenér kategorie a vedení: u hráče vidí stav (podepsáno do…, chybí, vypršelo, odvoláno) a stáhnou PDF.
+   Znění je v databázi (health_decl_text, po verzích), podpisy v health_declarations; zápis jen přes funkce v schema.sql.
+   --------------------------------------------------------------------- */
+class Health {
+  static SOON = 30;                                                   // kolik dní před koncem platnosti upozornit na obnovení
+  static on() { return !!DB.hdOn; }                                   // tabulka v databázi už je (schema.sql spuštěno)
+  static rows(id) { return (DB.hd && DB.hd[id]) || []; }
+  static fmt(iso) { const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number); return y ? `${d}. ${m}. ${y}` : '—'; }
+  static fmtTs(ts) { const x = new Date(ts); return isNaN(x) ? '—' : `${x.getDate()}. ${x.getMonth() + 1}. ${x.getFullYear()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; }
+
+  /** Stav prohlášení hráče podle posledního podpisu: ok · soon (brzy vyprší) · exp (vypršelo) · rev (odvoláno) · none (chybí). */
+  static status(m) {
+    const r = m && Health.rows(m.id)[0];
+    if (!r) return {k: 'none'};
+    if (r.revoked_at) return {k: 'rev', r};
+    const left = Math.round((new Date(r.valid_until + 'T23:59:59') - new Date()) / 864e5);
+    return {k: left < 0 ? 'exp' : left <= Health.SOON ? 'soon' : 'ok', r, left};
+  }
+  static valid(m) { return ['ok', 'soon'].includes(Health.status(m).k); }
+  static pill(m) {
+    const s = Health.status(m), d = s.r ? Health.fmt(s.r.valid_until) : '';
+    const [c, t] = {ok: ['ok', 'Podepsáno · platí do ' + d], soon: ['wa', 'Brzy vyprší · ' + d], exp: ['no', 'Vypršelo ' + d], rev: ['no', 'Souhlas odvolán'], none: ['no', 'Chybí']}[s.k];
+    return `<span class="pill ${c}">${esc(t)}</span>`;
+  }
+
+  // ===== rodič =====
+  /** Upozornění nahoře na Přehledu: chybí / brzy vyprší prohlášení u některého dítěte. */
+  static banner() {
+    if (!Health.on() || !DB.hdText) return '';
+    const L = (UI.user.kids || []).map(k => Model.member(k)).filter(Boolean).map(m => [m, Health.status(m)]).filter(([, s]) => s.k != 'ok');
+    if (!L.length) return '';
+    return `<div class="card" style="border-color:var(--r)">${L.map(([m, s]) => `<div class="pay"><span>🩺 <b>${esc(m.full || m.n)}</b>: ${s.k == 'soon' ? 'zdravotní prohlášení vyprší ' + esc(Health.fmt(s.r.valid_until)) : s.k == 'exp' ? 'zdravotní prohlášení vypršelo' : 'chybí zdravotní prohlášení'}</span>
+      <button class="btn ok" style="flex:none" onclick="Health.open('${m.id}')">${s.k == 'soon' ? 'Obnovit' : 'Podepsat'}</button></div>`).join('')}
+      <div class="mut" style="margin-top:6px">Potvrzujete v něm, že dítě zvládne tréninky a zápasy a že trenéři vědí o jeho zdravotních potížích. Zabere to minutu.</div></div>`;
+  }
+  /** Karta u dítěte (záložka Hráč a Dokumenty & platby). */
+  static card(m) {
+    if (!Health.on() || !m) return '';
+    const s = Health.status(m), r = s.r;
+    return `<div class="card"><div class="pay"><b>🩺 Zdravotní prohlášení</b>${Health.pill(m)}</div>
+      ${r && !r.revoked_at ? `<div class="mut">Podepsal(a) ${esc(r.signer_name)} ${esc(Health.fmtTs(r.signed_at))}</div>` : `<div class="mut">Čestné prohlášení, že ${esc(m.full || m.n)} zvládne tréninkovou a zápasovou zátěž a že jste trenérům sdělili jeho zdravotní potíže. Podepisuje se tady v aplikaci a platí rok.</div>`}
+      <div class="row" style="margin-top:8px;flex-wrap:wrap">
+        ${s.k != 'ok' ? `<button class="btn ok" onclick="Health.open('${m.id}')">✍️ ${s.k == 'soon' ? 'Obnovit' : 'Přečíst a podepsat'}</button>` : ''}
+        ${r && !r.revoked_at ? `<button class="btn" onclick="Health.pdf(${r.id})">📄 Zobrazit / PDF</button>` : ''}</div>
+      ${r && !r.revoked_at ? (UI.hdRevoke == r.id
+        ? `<div class="warn">Opravdu odvolat souhlas? Prohlášení přestane platit a trenéři to uvidí.<div class="row" style="margin-top:6px"><button class="btn" onclick="UI.hdRevoke=0;App.render()">Ne</button><button class="btn no" onclick="Health.revoke(${r.id})">Ano, odvolat</button></div></div>`
+        : `<button class="chip" style="margin-top:8px" onclick="UI.hdRevoke=${r.id};App.render()">Odvolat souhlas</button>`) : ''}</div>`;
+  }
+  static open(id) {
+    if (!DB.hdText) return Sync.toast('Text prohlášení se nepodařilo načíst. Zkuste to prosím za chvíli.');
+    Object.assign(UI, {hdSign: id, hdSig: '', hdMsg: '', hdBusy: false}); App.render();
+  }
+  static close() { if (UI.hdBusy) return; UI.hdSign = ''; UI.hdSig = ''; UI.hdMsg = ''; App.render(); }
+  /** Text prohlášení: odstavce oddělené prázdným řádkem. */
+  static body(t) { return String(t || '').split(/\n\s*\n/).map(p => `<p>${esc(p.trim())}</p>`).join(''); }
+
+  /** Okno s textem a podpisem. */
+  static modal() {
+    const m = Model.byId(UI.hdSign), T = DB.hdText;
+    if (!m || !T) return '';
+    const last = Health.rows(m.id)[0] || {}, chk = (id, t) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input id="${id}" type="checkbox" style="width:auto;margin-top:3px"> <span>${t}</span></label>`;
+    return `<div class="mo"><div class="card hdm">
+      <b>🩺 ${esc(T.title)}</b>
+      <div class="pl"><span class="mut">Dítě</span><b>${esc(m.full || m.n)}${m.by ? ', ročník ' + esc(m.by) : ''} · ${esc(m.t)}</b></div>
+      <div class="pl"><span class="mut">Klub</span><b>${CLUB}</b></div>
+      <div class="hdt">${Health.body(T.body)}</div>
+      <label class="mut">Alergie (nepovinné)<input id="hd-al" value="${esc(m.al || '')}" placeholder="např. pyl, ořechy, včelí bodnutí" maxlength="500" autocomplete="off"></label>
+      <label class="mut">Pravidelně užívané léky (nepovinné)<input id="hd-med" value="${esc(last.medication || '')}" placeholder="např. inhalátor při astmatu" maxlength="500" autocomplete="off"></label>
+      <div class="mut">Diagnózy sem nepište – stačí, co trenér potřebuje vědět. Alergie se uloží i do údajů hráče.</div>
+      ${chk('hd-ok', 'Přečetl(a) jsem celé prohlášení, údaje jsou pravdivé a s prohlášením souhlasím. <b>(povinné)</b>')}
+      ${chk('hd-gdpr', 'Výslovně souhlasím se zpracováním údajů o zdravotním stavu dítěte podle bodu 8. <b>(povinné)</b>')}
+      <label class="mut">Vaše celé jméno (zákonný zástupce)<input id="hd-name" value="${esc(UI.user.name || '')}" maxlength="120" autocomplete="name"></label>
+      <div class="pay" style="margin-top:8px"><span class="mut">Podpis prstem nebo myší</span><button class="chip" style="flex:none" onclick="Health.clearSig()">Smazat podpis</button></div>
+      <canvas id="hd-sig" class="hdsig"></canvas>
+      ${UI.hdMsg ? `<div class="warn">${esc(UI.hdMsg)}</div>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn" onclick="Health.close()">Zrušit</button>
+        <button class="btn ok" onclick="Health.sign()" ${UI.hdBusy ? 'disabled' : ''}>${UI.hdBusy ? 'Ukládám…' : '✍️ Podepsat'}</button></div>
+      <div class="mut" style="margin-top:6px">Uloží se jméno, datum a čas, váš účet, verze textu (${esc(T.version)}), podpis a IP adresa. Prohlášení si pak můžete stáhnout jako PDF.</div></div></div>`;
+  }
+
+  /** Po vykreslení: kreslení podpisu na plátno (podpis přežije překreslení stránky – drží se v UI.hdSig). */
+  static mount(root) {
+    const c = root.querySelector('#hd-sig'); if (!c) return;
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth || 300, h = c.clientHeight || 160;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const x = c.getContext('2d');
+    x.lineWidth = 2.4 * dpr; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#10162a';
+    if (UI.hdSig) { const img = new Image(); img.onload = () => x.drawImage(img, 0, 0, c.width, c.height); img.src = UI.hdSig; }
+    let last = null;
+    const pt = e => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
+    c.onpointerdown = e => { e.preventDefault(); c.setPointerCapture(e.pointerId); if (UI.hdMsg) { UI.hdMsg = ''; const wn = c.parentNode.querySelector('.warn'); if (wn) wn.remove(); } last = pt(e); x.beginPath(); x.arc(last[0], last[1], x.lineWidth / 2, 0, 7); x.fillStyle = x.strokeStyle; x.fill(); UI.hdInk = (UI.hdInk || 0) + 1; };
+    c.onpointermove = e => { if (!last) return; e.preventDefault(); const p = pt(e); x.beginPath(); x.moveTo(last[0], last[1]); x.lineTo(p[0], p[1]); x.stroke(); last = p; UI.hdInk++; };
+    c.onpointerup = c.onpointercancel = () => { if (!last) return; last = null; UI.hdSig = c.toDataURL('image/png'); };
+  }
+  static clearSig() {
+    UI.hdSig = ''; UI.hdInk = 0;
+    const c = $('#hd-sig'); if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+  }
+  /** Podpis zmenšený na max. 600 px šířky (menší soubor v databázi). */
+  static sigData() {
+    const c = $('#hd-sig'); if (!c || !UI.hdSig) return '';
+    const k = Math.min(1, 600 / c.width), o = document.createElement('canvas');
+    o.width = Math.round(c.width * k); o.height = Math.round(c.height * k);
+    o.getContext('2d').drawImage(c, 0, 0, o.width, o.height);
+    return o.toDataURL('image/png');
+  }
+  static msg(t) { UI.hdMsg = t; App.render(); }
+
+  static async sign() {
+    if (UI.hdBusy) return;
+    const m = Model.byId(UI.hdSign), v = id => (($('#' + id) || {}).value || '').trim(), name = v('hd-name');
+    if (!$('#hd-ok').checked) return Health.msg('Zaškrtněte, že s prohlášením souhlasíte.');
+    if (!$('#hd-gdpr').checked) return Health.msg('Bez souhlasu se zpracováním zdravotních údajů nelze prohlášení podepsat.');
+    if (!/\S+\s+\S+/.test(name)) return Health.msg('Napište své celé jméno (jméno a příjmení).');
+    if (!UI.hdSig || (UI.hdInk || 0) < 8) return Health.msg('Podepište se prosím do rámečku prstem nebo myší.');
+    const sig = Health.sigData();
+    UI.hdBusy = true; UI.hdMsg = ''; App.render();
+    const r = await sb.rpc('sign_health_declaration', {pid: m.id, p_version: DB.hdText.version, p_name: name, p_allergies: v('hd-al'), p_medication: v('hd-med'), p_signature: sig});
+    UI.hdBusy = false;
+    if (r.error) return Health.msg('Prohlášení se nepodařilo uložit: ' + r.error.message);
+    UI.hdSign = ''; UI.hdSig = ''; UI.hdInk = 0; UI.skipKeep = ['hd-al', 'hd-med', 'hd-ok', 'hd-gdpr', 'hd-name'];
+    await Promise.all([Sync.loaders.health(), Sync.loaders.players()]);
+    Sync.toast('✔ Zdravotní prohlášení podepsáno. Platí do ' + Health.fmt(Health.rows(m.id)[0] && Health.rows(m.id)[0].valid_until) + '.', true);
+    App.render();
+  }
+  static async revoke(id) {
+    UI.hdRevoke = 0;
+    if (!(await Sync.write('Souhlas se nepodařilo odvolat', sb.rpc('revoke_health_declaration', {p_id: id})))) return;
+    await Sync.loaders.health(); Sync.toast('✔ Souhlas odvolán. Trenéři dostali upozornění.', true); App.render();
+  }
+
+  // ===== trenér a vedení =====
+  /** Karta v detailu hráče. */
+  static coachCard(m) {
+    if (!Health.on()) return '';
+    const s = Health.status(m), r = s.r, n = Health.rows(m.id).length;
+    return `<div class="card"><div class="pay"><b>🩺 Zdravotní prohlášení rodiče</b>${Health.pill(m)}</div>
+      ${r ? `<div class="mut">Podepsal(a) ${esc(r.signer_name)} ${esc(Health.fmtTs(r.signed_at))}${r.revoked_at ? ' · souhlas odvolán ' + esc(Health.fmtTs(r.revoked_at)) : ''}</div>
+        <div class="pl"><span class="mut">Alergie</span><b>${esc(r.allergies || '—')}</b></div><div class="pl"><span class="mut">Léky</span><b>${esc(r.medication || '—')}</b></div>
+        <div class="row" style="margin-top:8px"><button class="btn" onclick="Health.pdf(${r.id})">📄 PDF prohlášení</button></div>
+        ${n > 1 ? `<div class="mut" style="margin-top:6px">Starší podpisy: ${Health.rows(m.id).slice(1).map(x => `<a href="#" onclick="Health.pdf(${x.id});return false">${esc(Health.fmt(x.signed_at))}</a>`).join(', ')}</div>` : ''}`
+        : '<div class="mut">Rodič prohlášení zatím nepodepsal. V aplikaci ho uvidí po přihlášení na Přehledu.</div>'}</div>`;
+  }
+  /** Souhrn pro seznam hráčů: kolik má platné prohlášení. */
+  static count(L) { return Health.on() ? L.filter(Health.valid).length : -1; }
+
+  /** PDF: otevře okno s prohlášením připraveným k tisku (v tisku zvolte „Uložit jako PDF“). */
+  static async pdf(id) {
+    const w = window.open('', '_blank');                                // otevřít hned (po čekání by ho prohlížeč zablokoval)
+    if (w) w.document.write('<p style="font:15px system-ui;padding:20px">Načítám prohlášení…</p>');
+    const d = await sb.from('health_declarations').select('*').eq('id', id).maybeSingle();
+    const t = d.data ? await sb.from('health_decl_text').select('*').eq('version', d.data.version).maybeSingle() : {};
+    if (d.error || !d.data || !t.data) { if (w) w.close(); return Sync.toast('Prohlášení se nepodařilo načíst.'); }
+    const r = d.data, T = t.data, m = Model.byId(r.player_id) || {}, acc = DB.users && DB.users[r.parent_id];
+    const row = (l, v) => `<tr><th>${l}</th><td>${v}</td></tr>`;
+    const title = `Zdravotni prohlaseni - ${m.full || m.n || ''} - ${String(r.signed_at).slice(0, 10)}`;
+    const html = `<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>${esc(title)}</title><meta name="viewport" content="width=device-width,initial-scale=1">
+      <style>body{font:12.5px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;max-width:760px;margin:24px auto;padding:0 18px}
+      h1{font-size:18px;margin:0 0 4px}.club{display:flex;gap:10px;align-items:center;margin-bottom:14px}.club img{width:44px;height:44px}
+      table{border-collapse:collapse;width:100%;margin:10px 0}th,td{text-align:left;border:1px solid #ccc;padding:5px 8px;vertical-align:top}th{width:34%;background:#f4f4f4;font-weight:600}
+      p{margin:0 0 8px;text-align:justify}.sig{border:1px solid #ccc;border-radius:6px;max-width:320px;width:100%;background:#fff}.mut{color:#555;font-size:11px}
+      .rev{border:2px solid #c00;color:#c00;padding:8px;font-weight:700;margin:10px 0}@media print{.np{display:none}body{margin:0}}</style></head><body>
+      <div class="np" style="margin-bottom:12px"><button onclick="print()" style="font-size:15px;padding:8px 14px">🖨 Tisk / Uložit jako PDF</button></div>
+      <div class="club"><img src="${LOGO}" alt=""><div><b>${CLUB}</b><div class="mut">Zdravotní prohlášení podepsané elektronicky v klubové aplikaci</div></div></div>
+      <h1>${esc(T.title)}</h1>
+      ${r.revoked_at ? `<div class="rev">Souhlas byl odvolán ${esc(Health.fmtTs(r.revoked_at))} – prohlášení od té doby neplatí.</div>` : ''}
+      <table>${row('Dítě', esc(m.full || m.n || '—') + (m.by ? ', ročník ' + esc(m.by) : ''))}${row('Kategorie', esc(m.t || '—'))}
+        ${row('Zákonný zástupce (podepsal)', esc(r.signer_name))}${acc ? row('Účet v aplikaci', esc(acc.name) + (acc.email ? ' (' + esc(acc.email) + ')' : '')) : ''}
+        ${row('Alergie', esc(r.allergies || 'neuvedeny'))}${row('Pravidelně užívané léky', esc(r.medication || 'neuvedeny'))}</table>
+      ${Health.body(T.body)}
+      <table>${row('Souhlas s prohlášením', '✔ zaškrtnuto')}${row('Výslovný souhlas se zpracováním zdravotních údajů (bod 8)', '✔ zaškrtnuto')}
+        ${row('Podepsáno', esc(Health.fmtTs(r.signed_at)))}${row('Platí do', esc(Health.fmt(r.valid_until)))}
+        ${row('Podpis', `<img class="sig" src="${esc(r.signature)}" alt="podpis">`)}</table>
+      <div class="mut">Technické údaje: záznam č. ${esc(r.id)} · verze textu ${esc(r.version)} · IP ${esc(r.ip || 'nezjištěna')} · zařízení ${esc(r.user_agent || 'nezjištěno')} · vytištěno ${esc(Health.fmtTs(new Date()))}</div>
+      </body></html>`;
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); }
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], {type: 'text/html'})); a.download = title + '.html'; a.click(); }
+  }
+}
