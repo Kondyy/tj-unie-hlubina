@@ -6,6 +6,18 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 19. 12. 2026 (zdravotní prohlášení rodičů online)
+
+- Rodič v aplikaci **podepíše čestné prohlášení o zdravotní způsobilosti dítěte**: přečte text, zaškrtne souhlas s prohlášením a výslovný souhlas se zpracováním zdravotních údajů, napíše celé jméno a podepíše se prstem nebo myší. Volitelně vyplní alergie a pravidelně užívané léky (alergie se zapíšou do údajů hráče, léky se připíšou ke zdravotním omezením).
+- Dokud prohlášení chybí (nebo když do 30 dnů vyprší), vidí rodič na **Přehledu** upozornění s tlačítkem **Podepsat**. Karta „🩺 Zdravotní prohlášení“ je i na záložce **Hráč** a **Dokumenty & platby** – tam si ho rodič zobrazí jako PDF nebo souhlas odvolá.
+- Prohlášení **platí 1 rok**, pak ho rodič podepíše znovu. Uloží se jméno, čas, účet rodiče, dítě, verze textu, podpis, IP adresa a prohlížeč.
+- **Trenér kategorie, šéftrenér a vedení** vidí u hráče stav (podepsáno – platí do, brzy vyprší, vypršelo, odvoláno, chybí), alergie a léky z prohlášení a tlačítko **📄 PDF prohlášení**. V seznamu hráčů je počet podepsaných a u hráče bez platného prohlášení červené „bez zdrav. prohlášení“. Trenéři dostanou upozornění, když rodič podepíše nebo souhlas odvolá. Ostatní rodiče nevidí nic.
+- Znění prohlášení je v databázi (tabulka `health_decl_text`, verze `2026-12`). **Před ostrým použitím ho prosím nechte přečíst právníka nebo vedení klubu.** Nové znění = nový řádek s novou verzí; už podepsaná prohlášení si drží svou verzi.
+
+**V Supabase:** spustit `schema.sql` (nové tabulky `health_decl_text`, `health_declarations` a funkce `sign_health_declaration`, `revoke_health_declaration`). Do té doby se funkce v aplikaci neukazuje.
+
+---
+
 ## 19. 12. 2026 (náhled i u starších videí)
 
 - Video, které nemá náhled od odesílatele (poslané starší verzí aplikace, nebo jeho prohlížeč obrázek vyrobit neuměl), dostane náhled i s délkou **přímo v zařízení, které chat zobrazuje**. Stáhne se jen začátek videa a obrázek se uloží do paměti zařízení, takže se to dělá jen jednou.

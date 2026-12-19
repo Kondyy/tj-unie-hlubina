@@ -226,7 +226,7 @@ class Auth {
     Object.assign(DB, {users:{}, members:[], docs:{}, events:[], results:[], payItems:[], plan:[], messages:[], chats:{}, reacts:{}, votes:{}, notifs:[], links:[], settings:{}, dm:[], dmContacts:[], tcoaches:[], aper:[], calTok:undefined,
                        att:{}, coachAtt:{}, coachNm:{}, coachEv:{}, pastT:[], nominations:{}, carpool:{}, responses:{}, notes:{}, seen:{},
                        venues:[], eplans:{}, ttpl:[], tpls:[], cpool:{}, cpPeers:{}, subPl:null});
-    UI.user = null; UI.asTeam = ''; UI.imp = null; UI.recovery = false; UI.more = false; UI.bell = false; UI.modal = null; UI.rxWho = 0; UI.profile = false; UI.profMsg = ''; UI.pkSel = {}; UI.player = ''; UI.boot = false; UI.kid = ''; UI.editUser = ''; UI.dmWith = ''; UI.dmSearch = ''; UI.ai = null; UI.calTok = undefined; UI.calMsg = '';
+    UI.user = null; UI.asTeam = ''; UI.imp = null; UI.recovery = false; UI.more = false; UI.bell = false; UI.modal = null; UI.rxWho = 0; UI.profile = false; UI.profMsg = ''; UI.pkSel = {}; UI.player = ''; UI.boot = false; UI.kid = ''; UI.editUser = ''; UI.dmWith = ''; UI.dmSearch = ''; UI.ai = null; UI.calTok = undefined; UI.calMsg = ''; UI.hdSign = ''; UI.hdSig = ''; UI.hdRevoke = 0;
     UI.offlineAt = 0; UI.usage = undefined; UI.errs = undefined; UI.subEvent = 0; UI.kidEdit = false; UI.wk = 0; UI.wkBusy = false;
     UI.skipKeep = ['lg-pass', 'lg-email'];
     App.render();
@@ -345,6 +345,16 @@ class Sync {
                 al: p.allergies, lim: p.limitations, tn: note[p.id] || '', mp: p.matches, gl: p.goals, ph: p.photo || '',
                 facr: p.facr_id};                                    // FAČR ID ('' = neregistrován; undefined = sloupec v databázi ještě není)
       });
+    },
+    /** Zdravotní prohlášení rodičů (bez obrázku podpisu – ten se načte až pro PDF) + aktuální znění prohlášení */
+    health: async () => {
+      const [t, d] = await Promise.all([
+        sb.from('health_decl_text').select('*').order('created_at', {ascending: false}).limit(1),
+        sb.from('health_declarations').select('id, player_id, parent_id, signer_name, version, allergies, medication, signed_at, valid_until, revoked_at').order('signed_at', {ascending: false}).order('id', {ascending: false})]);
+      DB.hdOn = !d.error;                                             // chyba = tabulka ještě není (schema.sql nespuštěno) → funkce se schová
+      DB.hdText = (!t.error && t.data && t.data[0]) || null;
+      DB.hd = {};
+      if (!d.error) d.data.forEach(r => (DB.hd[r.player_id] = DB.hd[r.player_id] || []).push(r));
     },
     /** Účty + vazby rodič ↔ dítě → DB.users (vedení vidí všechny, ostatní jen sebe) */
     people: async () => {
@@ -513,7 +523,7 @@ class Sync {
   /** Která tabulka při změně znovu načte které části paměti. */
   static watch = {
     teams: ['teams'], settings: ['settings'], chat_reactions: ['reacts'], chat_poll_votes: ['votes'], events: ['events', 'coach'], results: ['results'], plan: ['plan'], nominations: ['noms'], club_messages: ['club'], notifications: ['notifs'],
-    coach_attendance: ['coach'], direct_messages: ['dm'], venues: ['venues'], event_plans: ['eplans'], notes: ['notes'], player_absence: ['pabs'], user_prefs: ['prefs'], absence_periods: ['aper'], players: ['players', 'people'], player_payments: ['players'], parent_players: ['people'], profiles: ['people', 'tcoaches']
+    coach_attendance: ['coach'], direct_messages: ['dm'], venues: ['venues'], event_plans: ['eplans'], notes: ['notes'], player_absence: ['pabs'], user_prefs: ['prefs'], absence_periods: ['aper'], players: ['players', 'people'], player_payments: ['players'], parent_players: ['people'], profiles: ['people', 'tcoaches'], health_declarations: ['health']
   };
 
   static subscribe() {

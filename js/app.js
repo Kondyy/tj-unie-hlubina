@@ -44,7 +44,7 @@ class ReadOnly {
   /** Povolené akce: navigace, filtry, chat a soukromé zprávy, vlastní nastavení a profil. */
   static OK = ['App.', 'Auth.', 'Profile.', 'Notifs.', 'Theme.', 'Push.', 'Chat.', 'Dm.', 'Tpl.', 'Week.', 'CoachMonth.', 'HeadNotif.', 'Report.', 'ResultImg.', 'UI.',
     'this.', 'event.', 'Attendance.open', 'Attendance.close', 'Events.openMatch', 'Events.closeMatch', 'Events.toggleNomination',
-    'Calendar.openResult', 'Calendar.closeResult', 'Roster.open', 'Roster.close', 'Roster.sortBy', 'Roster.setFilter', 'Roster.resetFilter',
+    'Calendar.openResult', 'Calendar.closeResult', 'Health.pdf', 'Roster.open', 'Roster.close', 'Roster.sortBy', 'Roster.setFilter', 'Roster.resetFilter',
     'Notes.filter', 'Parents.search', 'Planner.setDay', 'Settings.pref', 'Settings.export', 'Settings.calCopy', 'Settings.calCreate', 'Settings.calReset'];
   static KEEP = ['chat-input', 'dm-search', 'note-q', 'ov-search', 'pa-search', 'pay-search'];   // pole, do kterých smí psát
   static on(u) { return !!u && u.r == 's'; }
@@ -82,13 +82,14 @@ class App {
       const noKid = u.r == 'p' && !u.kids.length;                     // rodič, kterému správce ještě nepřiřadil dítě
       const body = noKid
         ? `<div class="col"><div class="card"><b>Zatím nemáte přiřazené dítě</b><div class="mut" style="margin-top:6px">Správce klubu vám k účtu přiřadí vaše dítě. Potom se tu objeví kalendář, chat a platby.</div></div></div>`
-        : TABS[u.r].find(t => t.id == UI.tab).view();                 // nejdřív obsah (označí zprávy jako přečtené)
+        : (u.r == 'p' && UI.tab == 'cal' ? Health.banner() : '') + TABS[u.r].find(t => t.id == UI.tab).view();                 // nejdřív obsah (označí zprávy jako přečtené)
       const list = Notifs.list(u), unread = list.filter(([n]) => !Notifs.isRead(n, u)).length;
-      root.innerHTML = `${App.header(u, list, unread)}<main class="wrap">${noKid ? '' : App.tabBar(u)}${Offline.banner()}${body}</main>${UI.modal ? Calendar.excuseModal() : ''}${UI.resView ? Calendar.resultModal() : ''}${UI.rxWho ? Chat.whoModal() : ''}${UI.profile || Profile.forced(u) ? Profile.modal() : (!u.consent ? Profile.consentModal() : '')}`;
+      root.innerHTML = `${App.header(u, list, unread)}<main class="wrap">${noKid ? '' : App.tabBar(u)}${Offline.banner()}${body}</main>${UI.modal ? Calendar.excuseModal() : ''}${UI.resView ? Calendar.resultModal() : ''}${UI.rxWho ? Chat.whoModal() : ''}${UI.hdSign ? Health.modal() : ''}${UI.profile || Profile.forced(u) ? Profile.modal() : (!u.consent ? Profile.consentModal() : '')}`;
     }
     if (UI.toast) root.insertAdjacentHTML('beforeend', `<div class="toast ${UI.toastOk ? 'good' : ''}" role="status">${esc(UI.toast)}</div>`);
     if (ReadOnly.on(UI.user)) ReadOnly.apply(root);                  // šéftrenér mládeže: jen ke čtení
     App.restore(root, keep);
+    Health.mount(root);                                               // plátno pro podpis zdravotního prohlášení
     Look.reuseImgs(root, imgs);                                       // už načtené fotky se znovu nedekódují (plynulé překreslení)
     Look.after(root);                                                 // ikony místo emoji, odpočet akce, přechod záložek (js/vzhled.js)
     if (!UI.user) Captcha.mount();
