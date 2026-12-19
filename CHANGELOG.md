@@ -6,6 +6,14 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 19. 12. 2026 (náhled i u starších videí)
+
+- Video, které nemá náhled od odesílatele (poslané starší verzí aplikace, nebo jeho prohlížeč obrázek vyrobit neuměl), dostane náhled i s délkou **přímo v zařízení, které chat zobrazuje**. Stáhne se jen začátek videa a obrázek se uloží do paměti zařízení, takže se to dělá jen jednou.
+
+**V Supabase:** nic.
+
+---
+
 ## 19. 12. 2026 (náhled videí v chatu)
 
 - Video poslané do chatu (chat kategorie, chat trenérů i soukromé zprávy) se ukáže **jako na WhatsAppu**: obrázek z videa s tlačítkem **▶**, délkou a velikostí (např. „🎬 0:37 · 8,2 MB“). Klepnutím se video přehraje přes celou obrazovku, tlačítko **⬇ Uložit** ho stáhne do telefonu.
