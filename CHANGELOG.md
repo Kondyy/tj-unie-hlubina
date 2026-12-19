@@ -6,6 +6,17 @@ Po každé změně databáze spusťte v **Supabase → SQL Editor** celý soubor
 
 ---
 
+## 19. 12. 2026 (náhled videí v chatu)
+
+- Video poslané do chatu (chat kategorie, chat trenérů i soukromé zprávy) se ukáže **jako na WhatsAppu**: obrázek z videa s tlačítkem **▶**, délkou a velikostí (např. „🎬 0:37 · 8,2 MB“). Klepnutím se video přehraje přes celou obrazovku, tlačítko **⬇ Uložit** ho stáhne do telefonu.
+- Náhled vyrobí telefon odesílatele při výběru videa (je vidět už nad polem pro zprávu) a uloží ho vedle videa. Ostatním se stáhne jen malý obrázek, samotné video až po klepnutí.
+- Starší videa a videa, ze kterých prohlížeč náhled vyrobit neumí (např. některá MOV z iPhonu v Chromu), mají tmavou dlaždici s ▶ – přehrát jdou stejně.
+- Zpráva jen s videem má v upozornění text „🎬 Video“.
+
+**V Supabase:** spustit `schema.sql` (příloha smí mít délku videa `d` a úklid souborů nemaže náhledy videí). Do té doby se video pošle s náhledem, jen bez délky.
+
+---
+
 ## 15. 12. 2026 (uzávěrka omluv a čas omluvy)
 
 - Rodič může u **tréninku** potvrdit účast nebo dítě omluvit **nejpozději 30 minut před začátkem**. Pod tlačítky je napsáno „Potvrdit nebo omluvit lze do 16:30“, po uzávěrce se tlačítka zamknou a objeví se „🔒 Potvrzení a omluvy jsou uzavřené“. Hlídá to i databáze, takže to nejde obejít. Trenér může docházku měnit dál.

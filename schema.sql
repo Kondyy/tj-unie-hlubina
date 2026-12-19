@@ -784,7 +784,9 @@ create trigger dm_after_insert after insert on public.direct_messages for each r
 -- ---------------------------------------------------------------------
 -- Přílohy ve zprávách (fotky a soubory) – chat kategorie, chat trenérů i soukromé zprávy.
 -- Soubor leží v soukromém úložišti Supabase (bucket "chat"), ve zprávě je jen popis přílohy (att):
---   {"p": cesta, "n": původní název, "s": velikost v bajtech, "m": typ (MIME), "w"/"h": rozměry fotky, "c": 1 = text zprávy je jen popisek}
+--   {"p": cesta, "n": původní název, "s": velikost v bajtech, "m": typ (MIME), "w"/"h": rozměry fotky (u videa rozměry náhledu),
+--    "d": délka videa v sekundách, "c": 1 = text zprávy je jen popisek}
+-- Video má vedle sebe náhled (obrázek z videa) jako <cesta videa>.jpg – vyrobí ho aplikace odesílatele.
 -- Cesty:  t/<kategorie>/<id odesílatele>/<čas>-<název>   (chat kategorie, i 'T-U9' = chat trenérů)
 --         d/<id odesílatele>/<id příjemce>/<čas>-<název>  (soukromá zpráva)
 -- Číst smí, kdo vidí daný chat (can_chat) nebo je odesílatel/příjemce; nahrát jen do vlastní složky a tam, kam smí psát.
@@ -811,11 +813,12 @@ $$ declare pre text; p text; begin
     raise exception 'Neplatná příloha zprávy.';
   end if;
   -- Ostatní údaje přílohy aplikace vkládá do stránky → jen známé klíče a čísla jako čísla (ochrana proti vložení kódu)
-  if exists (select 1 from jsonb_object_keys(new.att) k where k not in ('p','n','s','m','w','h','c'))
+  if exists (select 1 from jsonb_object_keys(new.att) k where k not in ('p','n','s','m','w','h','d','c'))
      or (new.att ? 's' and not public.att_int(new.att -> 's', 0, 10485760))
      or (new.att ? 'w' and not public.att_int(new.att -> 'w', 1, 20000))
      or (new.att ? 'h' and not public.att_int(new.att -> 'h', 1, 20000))
      or (new.att ? 'c' and not public.att_int(new.att -> 'c', 1, 1))
+     or (new.att ? 'd' and not public.att_int(new.att -> 'd', 1, 86400))
      or (new.att ? 'm' and coalesce(new.att ->> 'm', '') not in ('',
            'image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif',
            'application/pdf','text/plain','text/csv',
@@ -868,8 +871,8 @@ $$ begin
   if not public.is_admin() then return; end if;
   return query select o.name from storage.objects o
     where o.bucket_id = 'chat' and o.created_at < now() - interval '1 day'
-      and not exists (select 1 from public.chat_messages m where m.att ->> 'p' = o.name)
-      and not exists (select 1 from public.direct_messages d where d.att ->> 'p' = o.name)
+      and not exists (select 1 from public.chat_messages m where o.name in (m.att ->> 'p', (m.att ->> 'p') || '.jpg'))
+      and not exists (select 1 from public.direct_messages d where o.name in (d.att ->> 'p', (d.att ->> 'p') || '.jpg'))
     limit 200;
 end $$;
 

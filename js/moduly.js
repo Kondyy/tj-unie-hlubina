@@ -1571,6 +1571,26 @@ class Chat {
     o.addEventListener('click', e => { if (!e.target.closest('a')) close(); });
     document.addEventListener('keydown', key); document.body.appendChild(o);
   }
+  /** Video přes celou obrazovku jako na WhatsAppu: přehraje se přímo z úložiště (nestahuje se celé předem), tlačítko uloží. */
+  static async viewVideo(path) {
+    const a = ChatFiles.find(path) || {n: 'video.mp4'}, poster = ChatFiles.map[path + '.jpg'] || '', o = document.createElement('div');
+    o.className = 'imgv'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Video');
+    o.innerHTML = `<div class="vidbox"><span class="mut">⏳ Načítám video…</span></div><div class="imgvb"><a class="btn" hidden download="${esc(a.n)}">⬇ Uložit</a><button type="button" class="btn">✕ Zavřít</button></div>`;
+    const box = o.firstElementChild, save = o.querySelector('a');
+    const close = () => { o.remove(); document.removeEventListener('keydown', key); };   // odebráním okna se video i zastaví
+    const key = e => { if (e.key == 'Escape') close(); };
+    o.addEventListener('click', e => { if (e.target == o || e.target.closest('button')) close(); });   // klik do videa (ovládání) okno nezavře
+    document.addEventListener('keydown', key); document.body.appendChild(o);
+    const bucket = sb.storage.from('chat');
+    const [play, dl] = await Promise.all([bucket.createSignedUrl(path, 3600), bucket.createSignedUrl(path, 3600, {download: a.n})]);
+    if (!o.isConnected) return;
+    if (play.error || !play.data) { box.innerHTML = '<span class="mut">Video už není k dispozici.</span>'; return; }
+    if (dl.data) { save.href = dl.data.signedUrl; save.hidden = false; }
+    const v = document.createElement('video');
+    v.controls = true; v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', ''); if (poster) v.poster = poster;
+    v.onerror = () => { box.innerHTML = '<span class="mut">Toto video nejde v tomto zařízení přehrát. Stáhněte si ho tlačítkem ⬇ Uložit.</span>'; };
+    v.src = play.data.signedUrl; box.replaceChildren(v);
+  }
   /** Soubor z přílohy: otevře se v prohlížeči (PDF, fotka, video, text), ostatní se stáhne pod původním názvem. */
   static async openFile(path) {
     const a = ChatFiles.find(path) || {n: path.split('/').pop(), m: ''};
@@ -1590,7 +1610,7 @@ class Chat {
     const att = file ? await Chat.uploadAtt(`t/${team}/${u.id}`) : null;
     if (file && !att) { const i = $('#chat-input'); if (i) i.value = text; return; }
     const row = {team, body: text || ChatFiles.label(att)}; if (att) { if (!text) att.c = 1; row.att = att; }
-    const r = await Sync.write('Zprávu se nepodařilo odeslat', sb.from('chat_messages').insert(row).select().single());
+    const r = await ChatFiles.insert('chat_messages', row);
     if (!r) { if (att) ChatFiles.remove(att.p); const i = $('#chat-input'); if (i) i.value = text; return; }
     if (att) ChatFiles.discard();
     if (!Model.chat(team).some(m => m.id == r.data.id)) Model.chat(team).push(Sync.chatRow(r.data));    // ostatním přijde přes Realtime
@@ -1609,11 +1629,14 @@ document.addEventListener('keydown', e => { if (e.key == 'Escape' && UI.rxWho) C
    ChatFiles – přílohy zpráv (fotky a soubory) v soukromém úložišti Supabase (bucket "chat").
    Fotka se před odesláním zmenší (max. 1600 px, JPEG – i kvůli datům v telefonu, zmizí i údaje o poloze z fotky).
    Ve zprávě se fotka ukáže jako náhled (stáhne se jednou a uloží do paměti zařízení), soubor jako odkaz ke stažení.
-   Ovládání z obrazovky je v Chat (pickFile, dropFile, openFile, viewImg), aby fungovalo i v režimu jen ke čtení.
+   Video (MP4/MOV) se ukáže jako na WhatsAppu: obrázek z videa s ▶ a délkou, klik ho přehraje přes celou obrazovku.
+   Obrázek z videa (náhled) vyrobí telefon odesílatele a uloží ho vedle videa jako <cesta videa>.jpg (att.w/h = jeho rozměry, att.d = délka v s).
+   Ovládání z obrazovky je v Chat (pickFile, dropFile, openFile, viewImg, viewVideo), aby fungovalo i v režimu jen ke čtení.
    --------------------------------------------------------------------- */
 class ChatFiles {
   static LIMIT = 10 * 1024 * 1024;                                   // stejné jako file_size_limit bucketu v schema.sql
   static MAX = 1600;                                                 // delší strana zmenšené fotky
+  static POSTER = 520;                                               // delší strana náhledu videa (bublina má max. 260 px, ×2 kvůli ostrým displejům)
   static CACHE = 'unie-chat'; static BASE = 'https://chat.invalid/';
   static map = {}; static failed = {}; static loading = new Set();
   static IMG = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];   // tyto typy umí ukázat každý prohlížeč
@@ -1629,6 +1652,9 @@ class ChatFiles {
     const t = (file.type || '').toLowerCase(), byExt = ChatFiles.EXT[ChatFiles.ext(file.name)];
     return Object.values(ChatFiles.EXT).includes(t) ? t : t == 'application/x-zip-compressed' ? 'application/zip' : t == 'audio/mp4' ? 'audio/x-m4a' : byExt || '';
   }
+  static isVideo(m) { return /^video\//.test(m || ''); }
+  /** Délka videa 0:37 / 12:05 */
+  static dur(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   static size(b) { return b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' kB'; }
   static icon(m) { return /^image\//.test(m) ? '🖼' : m == 'application/pdf' ? '📕' : /word|opendocument\.text|text\//.test(m) ? '📝' : /excel|sheet|csv/.test(m) ? '📊' : /powerpoint|presentation/.test(m) ? '📽' : /^video\//.test(m) ? '🎬' : /^audio\//.test(m) ? '🎵' : /zip/.test(m) ? '🗜' : '📄'; }
   /** Název souboru do cesty v úložišti: bez diakritiky a zvláštních znaků. */
@@ -1655,6 +1681,26 @@ class ChatFiles {
     finally { URL.revokeObjectURL(url); }
   }
 
+  /** Obrázek z videa (z 0,3 s, aby nebyl černý) a délka videa. Když to prohlížeč nezvládne (např. MOV z iPhonu v Chrome), vrátí null – video se pošle bez náhledu. */
+  static async poster(file) {
+    const url = URL.createObjectURL(file), v = document.createElement('video');
+    const wait = (ev, ms) => new Promise((ok, ko) => { const t = setTimeout(() => ko(new Error('čas vypršel')), ms); v.addEventListener(ev, () => { clearTimeout(t); ok(); }, {once: true}); v.addEventListener('error', () => { clearTimeout(t); ko(v.error); }, {once: true}); });
+    try {
+      v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto';
+      const ready = wait('loadeddata', 10000); v.src = url; v.load(); await ready;
+      const d = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+      const at = Math.min(0.3, d / 3);
+      if (at > 0) { const s = wait('seeked', 4000); v.currentTime = at; await s.catch(() => {}); }
+      const w0 = v.videoWidth, h0 = v.videoHeight; if (!w0 || !h0) return d ? {d} : null;
+      const k = Math.min(1, ChatFiles.POSTER / Math.max(w0, h0)), w = Math.round(w0 * k), h = Math.round(h0 * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(v, 0, 0, w, h);
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.75));
+      return blob ? {blob, w, h, d} : (d ? {d} : null);
+    } catch (e) { console.warn('Náhled videa se nepodařilo vyrobit', e); return null; }
+    finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
+  }
+
   /** Připraví vybraný soubor k odeslání (UI.att). key = chat, do kterého patří (kategorie nebo 'dm:<id>'). */
   static async prepare(file, key) {
     let mime = ChatFiles.mime(file);
@@ -1667,19 +1713,23 @@ class ChatFiles {
       UI.attBusy = '';
     }
     if (blob.size > ChatFiles.LIMIT) { App.render(); return Sync.toast(`⚠ Soubor je příliš velký (${ChatFiles.size(blob.size)}). Největší povolená velikost je 10 MB.`); }
+    let pv = null;
+    if (ChatFiles.isVideo(mime)) { UI.attBusy = 'Připravuji náhled videa…'; App.render(); pv = await ChatFiles.poster(file); UI.attBusy = ''; }
     ChatFiles.discard();
     const img = ChatFiles.IMG.includes(mime) && w > 0;
-    UI.att = {key, blob, name, mime, size: blob.size, w, h, img, url: img ? URL.createObjectURL(blob) : ''};
+    UI.att = {key, blob, name, mime, size: blob.size, w, h, img, url: img ? URL.createObjectURL(blob) : '',
+      vid: ChatFiles.isVideo(mime), pv: pv && pv.blob ? pv : null, d: pv ? pv.d : 0, purl: pv && pv.blob ? URL.createObjectURL(pv.blob) : ''};
     UI.focusChat = true; App.render();
   }
-  static discard() { if (UI.att && UI.att.url) { try { URL.revokeObjectURL(UI.att.url); } catch (e) {} } UI.att = null; }
+  static discard() { if (UI.att) [UI.att.url, UI.att.purl].forEach(u => { if (u) { try { URL.revokeObjectURL(u); } catch (e) {} } }); UI.att = null; }
 
   /** Náhled vybrané přílohy nad polem pro zprávu (s křížkem pro zrušení). */
   static pending(key) {
     if (UI.attBusy) return `<div class="attp"><span class="mut">⏳ ${esc(UI.attBusy)}</span></div>`;
     const a = UI.att; if (!a || a.key != key) return '';
-    return `<div class="attp">${a.img ? `<img src="${a.url}" alt="">` : `<span class="attic">${ChatFiles.icon(a.mime)}</span>`}
-      <div class="attn"><b>${esc(a.name)}</b><span class="mut">${ChatFiles.size(a.size)}${a.img ? ' · zmenšená fotka' : ''}</span></div>
+    const thumb = a.img ? `<img src="${a.url}" alt="">` : a.purl ? `<span class="attpv"><img src="${a.purl}" alt=""><span>▶</span></span>` : `<span class="attic">${ChatFiles.icon(a.mime)}</span>`;
+    return `<div class="attp">${thumb}
+      <div class="attn"><b>${esc(a.name)}</b><span class="mut">${ChatFiles.size(a.size)}${a.img ? ' · zmenšená fotka' : ''}${a.vid && a.d ? ' · ' + ChatFiles.dur(a.d) : ''}</span></div>
       <button type="button" class="btn" onclick="Chat.dropFile()" aria-label="Odebrat přílohu" title="Odebrat přílohu">✕</button></div>`;
   }
   /** Tlačítko 📎 vedle pole pro zprávu. */
@@ -1697,15 +1747,35 @@ class ChatFiles {
     if (a.img) ChatFiles.keep(path, a.blob);
     const att = {p: path, n: a.name.slice(0, 200), s: a.size, m: a.mime};
     if (a.img) { att.w = a.w; att.h = a.h; }
+    if (a.vid) {
+      if (a.d >= 1) att.d = Math.min(86400, Math.round(a.d));
+      if (a.pv) {                                                      // náhled videa vedle videa; když se nenahraje, video se pošle bez něj
+        const r = await sb.storage.from('chat').upload(path + '.jpg', a.pv.blob, {contentType: 'image/jpeg', upsert: false, cacheControl: '31536000'});
+        if (!r.error) { att.w = a.pv.w; att.h = a.pv.h; ChatFiles.keep(path + '.jpg', a.pv.blob); }
+        else console.warn('Náhled videa se nenahrál', r.error);
+      }
+    }
     return att;
   }
-  /** Zpráva se neuložila → nahraný soubor smazat. */
-  static async remove(path) { try { await sb.storage.from('chat').remove([path]); } catch (e) {} }
+  /** Zpráva se neuložila → nahraný soubor (a náhled videa) smazat. */
+  static async remove(path) { try { await sb.storage.from('chat').remove([path, path + '.jpg']); } catch (e) {} }
+
+  /** Uloží zprávu s přílohou. Databáze bez aktualizovaného schema.sql ještě nezná délku videa (att.d) → zkusí to znovu bez ní. */
+  static async insert(table, row) {
+    const q = () => sb.from(table).insert(row).select().single();
+    if (row.att && row.att.d) {
+      const r = await q();
+      if (!r.error) return r;
+      if (/Neplatná příloha/.test(r.error.message || '')) delete row.att.d;
+      else return Sync.write('Zprávu se nepodařilo odeslat', Promise.resolve(r));
+    }
+    return Sync.write('Zprávu se nepodařilo odeslat', q());
+  }
 
   /** Text zprávy, když se posílá jen příloha (vidí ho i upozornění a starší verze aplikace). */
-  static label(att) { return ChatFiles.IMG.includes(att.m) ? '📷 Fotka' : '📎 ' + att.n; }
+  static label(att) { return ChatFiles.IMG.includes(att.m) ? '📷 Fotka' : ChatFiles.isVideo(att.m) ? '🎬 Video' : '📎 ' + att.n; }
 
-  /** Příloha v bublině zprávy: fotka jako náhled, soubor jako odkaz. */
+  /** Příloha v bublině zprávy: fotka jako náhled, video jako obrázek s ▶ a délkou, soubor jako odkaz. */
   static html(m) {
     const a = m.a; if (!a || !a.p) return '';
     const p = esc(a.p);
@@ -1716,6 +1786,14 @@ class ChatFiles {
       const src = ChatFiles.src(a.p), w = Math.min(260, iw);
       return `<button type="button" class="attimg" onclick="Chat.viewImg(this.dataset.p)" data-p="${p}" aria-label="Zobrazit fotku" style="width:${w}px;aspect-ratio:${iw} / ${ih}">
         <img data-cf="${p}" alt="Fotka" ${src ? `src="${src}"` : ''}>${src || ChatFiles.failed[a.p] ? '' : '<span class="mut">Načítám fotku…</span>'}${ChatFiles.failed[a.p] ? '<span class="mut">Fotka už není k dispozici</span>' : ''}</button>`;
+    }
+    if (ChatFiles.isVideo(a.m)) {
+      // Náhled (obrázek z videa) jen u videí poslaných touto verzí; starší videa mají tmavou dlaždici s ▶
+      const tp = a.p + '.jpg', has = iw && ih && !ChatFiles.failed[tp], src = has ? ChatFiles.src(tp) : '', d = Math.min(num(a.d), 86400);
+      const w = has ? Math.min(260, Math.max(160, Math.round(340 * iw / ih))) : 240;
+      const info = [d ? ChatFiles.dur(d) : '', size ? ChatFiles.size(size) : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="attimg attvid" onclick="Chat.viewVideo(this.dataset.p)" data-p="${p}" aria-label="Přehrát video${d ? ' (' + ChatFiles.dur(d) + ')' : ''}" style="width:${w}px;aspect-ratio:${has ? iw + ' / ' + ih : '16 / 9'}">
+        <span class="vplay" aria-hidden="true">▶</span><span class="vinfo">🎬${info ? ' ' + info : ''}</span>${has ? `<img data-cf="${esc(tp)}" alt="" ${src ? `src="${src}"` : ''}>` : ''}</button>`;
     }
     return `<button type="button" class="attf" onclick="Chat.openFile(this.dataset.p)" data-p="${p}"><span class="attic">${ChatFiles.icon(a.m)}</span>
       <span class="attn"><b>${esc(a.n)}</b><span class="mut">${size ? ChatFiles.size(size) + ' · ' : ''}otevřít / stáhnout</span></span></button>`;
@@ -1836,7 +1914,7 @@ class Dm {
     const att = file ? await Chat.uploadAtt(`d/${u.id}/${to}`) : null;
     if (file && !att) { const i = $('#chat-input'); if (i) i.value = text; return; }
     const row = {to_id: to, body: text || ChatFiles.label(att)}; if (att) { if (!text) att.c = 1; row.att = att; }
-    const r = await Sync.write('Zprávu se nepodařilo odeslat', sb.from('direct_messages').insert(row).select().single());
+    const r = await ChatFiles.insert('direct_messages', row);
     if (!r) { if (att) ChatFiles.remove(att.p); const i = $('#chat-input'); if (i) i.value = text; return; }
     if (att) ChatFiles.discard();
     if (!DB.dm.some(m => m.id == r.data.id)) DB.dm.push({id: r.data.id, fid: u.id, tid: to, fn: r.data.from_name, tn: r.data.to_name, x: r.data.body, a: r.data.att || null, t: Util.stamp(r.data.created_at)});
